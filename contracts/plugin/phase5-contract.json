@@ -1,11 +1,11 @@
 {
   "contract_version": 1,
   "phase": 5,
-  "status": "local_package_security_contract_only",
+  "status": "api_key_governed_bug_submission_ready",
   "plugin": {
     "name": "qa-auto",
     "manifest": ".codex-plugin/plugin.json",
-    "skills": 3,
+    "skills": 4,
     "bundled_mcp": ".mcp.json",
     "remote_app": "deferred"
   },
@@ -31,7 +31,10 @@
     "runner_shell": false,
     "runner_argv": "local_config_allowlist_only",
     "runner_secret_environment": "forbidden_by_name_and_substring",
-    "live_write_tools_registered": false,
+    "live_write_tools_registered": true,
+    "authorization_enforced_by": "pingcode_api_credential",
+    "write_confirmation": "exact_preview_id_and_confirmed_true",
+    "write_idempotency": "local_failure_fingerprint_ledger",
     "prompt_injection_can_change_permissions": false
   },
   "pingcode_boundary": {
@@ -40,16 +43,18 @@
     "test_library_id_configured": false,
     "additional_live_queries": 0,
     "writes": 0,
-    "defect_create": "unavailable",
+    "defect_create": "available_confirmed_api_key_governed",
+    "bug_schema_discovery": "documented_read_only_api",
     "comment": "disabled",
     "attachment": "disabled",
     "status_transition": "disabled",
     "close_bug": "disabled"
   },
   "distribution": {
-    "marketplace_points_to_current_source": false,
-    "reinstall_performed": false,
-    "public_publish": "deferred",
+    "marketplace_points_to_current_source": true,
+    "marketplace_source": "/Users/skybao/plugins/qa-auto verified distribution copy",
+    "reinstall_performed": true,
+    "public_publish": "github_repository_pushed_release_deferred",
     "clean_machine_acceptance": "blocked"
   }
 }

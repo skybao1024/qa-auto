@@ -1,6 +1,6 @@
 ---
 name: run-automation
-description: Plan, execute, cancel, or inspect explicitly approved local Pytest, Playwright, or JUnit automation while preserving raw runner truth and producing HTML, JSON, and JUnit reports for every outcome. Live PingCode result publication remains disabled until its target-enterprise contracts are verified.
+description: Plan, execute, cancel, or inspect explicitly approved local Pytest, Playwright, or JUnit automation while preserving raw runner truth and producing HTML, JSON, and JUnit reports for every outcome. Route failed and errored tests through the separate confirmed PingCode Bug submission workflow.
 ---
 
 # Run automation
@@ -14,7 +14,7 @@ description: Plan, execute, cancel, or inspect explicitly approved local Pytest,
 7. Use the strictly read-only `get_test_run` tool to inspect raw totals, case results, evidence, report path, and publish state. Never describe mock/contract data as live PingCode state.
 8. To stop an active run, explain that cancellation sends a local process termination signal and call `cancel_test_run` only after the tester confirms the exact `run_id` as `confirmed_run_id`.
 9. Keep all PingCode TestHub plan/run/result/attachment writes disabled while the live contracts, status IDs, resource visibility, and `test_library_id` remain unverified. Do not guess them, make an extra live query to discover them, or claim that a local report was uploaded or published.
-10. For a terminal run with failed or error cases, use read-only `preview_defect_drafts` to show redacted failure fingerprints, stable draft IDs, the configured dedup window, existing local duplicate matches, evidence paths, and every remote-create blocker. Call `record_defect_drafts` only after the tester confirms the unchanged `preview_id`; this writes only local SQLite draft/audit state.
-11. The live `create_defect_from_failure` tool is intentionally unavailable. A recorded draft or mock work-item ID is not a PingCode Bug. Do not guess Bug type, state, property, attachment, assignee, or creator fields, and never claim the enterprise application acted as a named tester.
+10. For a terminal run with failed or error cases, call `preview_defect_drafts` for redacted fingerprints and local duplicate evidence. `record_defect_drafts` remains an optional local-only staging choice; it is not a permission check and sends no PingCode request.
+11. To submit every failed/error test as a Bug, switch to `$submit-pingcode-bugs`: call `discover_pingcode_bug_schema`, then `preview_pingcode_bug_submission`, obtain explicit confirmation of its unchanged preview ID, and call `create_pingcode_bugs_from_run`. PingCode's API credential enforces authorization through 401/403. Never guess remote IDs or describe preview, local, mock, or contract data as live.
 
-Success means one `run_id` has truthful, complete local reports and auditable local metadata. Disabled PingCode result/defect publication is an explicit external limitation, not a failed local run.
+Success means one `run_id` has truthful, complete local reports and auditable local metadata. If the run failed and Bug submission was requested, report the exact created, duplicate, and recovery-required counts separately.

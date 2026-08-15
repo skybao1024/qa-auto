@@ -32,7 +32,7 @@ def test_plugin_uses_local_client_credentials_without_broker_entrypoint() -> Non
 
 def test_skills_have_valid_frontmatter_and_no_secret_instructions() -> None:
     skill_files = sorted((ROOT / "skills").glob("*/SKILL.md"))
-    assert len(skill_files) == 3
+    assert len(skill_files) == 4
     for path in skill_files:
         text = path.read_text(encoding="utf-8")
         _, frontmatter, body = text.split("---", 2)
@@ -56,7 +56,7 @@ def test_generation_skill_matches_available_safe_tool_boundary() -> None:
     assert "disabled" in text.casefold()
 
 
-def test_run_skill_matches_preview_confirmation_and_read_only_tool_boundary() -> None:
+def test_run_skill_matches_preview_confirmation_and_bug_submission_boundary() -> None:
     text = (ROOT / "skills" / "run-automation" / "SKILL.md").read_text(encoding="utf-8")
 
     for name in (
@@ -67,10 +67,26 @@ def test_run_skill_matches_preview_confirmation_and_read_only_tool_boundary() ->
     ):
         assert name in text
     assert "confirmed_scope_id" in text
-    assert "PingCode" in text and "disabled" in text.casefold()
+    assert "PingCode" in text and "401/403" in text
     assert "preview_defect_drafts" in text
     assert "record_defect_drafts" in text
-    assert "create_defect_from_failure" in text and "unavailable" in text.casefold()
+    assert "create_pingcode_bugs_from_run" in text
+
+
+def test_bug_submission_skill_uses_api_permission_and_exact_confirmation() -> None:
+    text = (ROOT / "skills" / "submit-pingcode-bugs" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+
+    for name in (
+        "discover_pingcode_bug_schema",
+        "preview_pingcode_bug_submission",
+        "create_pingcode_bugs_from_run",
+    ):
+        assert name in text
+    assert "401/403" in text
+    assert "confirmed_preview_id" in text
+    assert "every non-duplicate failed/error test" in text
 
 
 def test_regression_skill_matches_exact_profile_and_disabled_remote_boundary() -> None:
@@ -105,7 +121,7 @@ def test_local_ai_evaluation_fixtures_parse() -> None:
         assert payload["scenarios"]
 
 
-def test_phase5_contract_keeps_distribution_local_and_pingcode_writes_zero() -> None:
+def test_phase5_contract_exposes_confirmed_api_key_governed_bug_create() -> None:
     payload = json.loads(
         (ROOT / "contracts" / "plugin" / "phase5-contract.json").read_text(
             encoding="utf-8"
@@ -113,12 +129,16 @@ def test_phase5_contract_keeps_distribution_local_and_pingcode_writes_zero() -> 
     )
 
     assert payload["phase"] == 5
-    assert payload["plugin"]["skills"] == 3
+    assert payload["plugin"]["skills"] == 4
     assert payload["package"]["safe_restore"] is True
-    assert payload["security"]["live_write_tools_registered"] is False
+    assert payload["security"]["live_write_tools_registered"] is True
+    assert payload["security"]["authorization_enforced_by"] == "pingcode_api_credential"
     assert payload["pingcode_boundary"]["configured_project"] == "PUL / PulseBox only"
     assert payload["pingcode_boundary"]["testhub_visible_libraries"] == 0
     assert payload["pingcode_boundary"]["test_library_id_configured"] is False
     assert payload["pingcode_boundary"]["writes"] == 0
-    assert payload["distribution"]["marketplace_points_to_current_source"] is False
-    assert payload["distribution"]["reinstall_performed"] is False
+    assert payload["pingcode_boundary"]["defect_create"] == (
+        "available_confirmed_api_key_governed"
+    )
+    assert payload["distribution"]["marketplace_points_to_current_source"] is True
+    assert payload["distribution"]["reinstall_performed"] is True

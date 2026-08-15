@@ -134,14 +134,21 @@ def test_local_mcp_stdio_advertises_read_only_tools(tmp_path: Path) -> None:
             "get_connection_status",
             "get_test_run",
             "get_work_item_context",
+            "discover_pingcode_bug_schema",
             "list_regression_bug_candidates",
             "list_test_contexts",
             "preview_case_sync",
             "preview_defect_drafts",
+            "preview_pingcode_bug_submission",
             "preview_regression_scope",
             "preview_test_run",
         }
-        execution_tools = {"run_test_automation", "cancel_test_run", "run_bug_regression"}
+        execution_tools = {
+            "run_test_automation",
+            "cancel_test_run",
+            "run_bug_regression",
+            "create_pingcode_bugs_from_run",
+        }
         local_write_tools = {"record_defect_drafts"}
         assert set(tools) == read_only_tools | execution_tools | local_write_tools
         for name in read_only_tools:

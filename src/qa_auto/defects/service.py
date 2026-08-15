@@ -17,7 +17,7 @@ from qa_auto.defects.models import (
     DefectEvidence,
     FailureFact,
 )
-from qa_auto.defects.publish import DisabledPingCodeDefectPublisher
+from qa_auto.defects.publish import LocalDefectDraftPublisher
 from qa_auto.domain.runs import TERMINAL_STATUSES, CaseStatus
 from qa_auto.security.redaction import redact_text
 from qa_auto.storage.database import Database
@@ -73,13 +73,6 @@ class DefectDraftService:
                 "dedup_window": window,
             }
             stable = _digest(identity)
-            disabled_reasons = [
-                "live PingCode work-item create contract is not verified",
-                "live PingCode writes are disabled",
-                "Bug type, state, property, and attachment fields are not verified",
-            ]
-            if config.pingcode.project_id is None:
-                disabled_reasons.append("pingcode project_id is not configured")
             draft = DefectDraft(
                 draft_id=f"defect-draft-{stable[:32]}",
                 idempotency_key=f"defect:{stable}",
@@ -102,7 +95,7 @@ class DefectDraftService:
                     report_relative_path=f".qa-auto/runs/{run.run_id}/",
                     files=("report.html", "summary.json", "junit.xml", "run.log"),
                 ),
-                disabled_reasons=tuple(disabled_reasons),
+                remote_create_enabled=config.pingcode.project_id is not None,
             )
             existing_record = self.database.get_defect_draft(
                 project_id=run.project_id,
@@ -138,7 +131,7 @@ class DefectDraftService:
         preview = self.preview(run_id, dedup_window=dedup_window)
         if not confirmed or confirmed_preview_id != preview.preview_id:
             raise ValueError("exact defect draft preview was not explicitly confirmed")
-        publisher = DisabledPingCodeDefectPublisher(self.database)
+        publisher = LocalDefectDraftPublisher(self.database)
         results = tuple(
             publisher.publish(candidate.draft, trace_id=preview.preview_id)
             for candidate in preview.candidates

@@ -4,6 +4,8 @@
 - 日期：2026-08-15
 - 基线：`docs/development-plan.md` Approved / v1.1
 
+> Phase 4 的本地草稿与回归决策仍有效；其中“缺陷创建不注册”的临时决策已由 ADR 0008 取代。
+
 ## 背景
 
 PUL / PulseBox 仍是唯一配置的 PingCode 项目 allowlist。TestHub 返回 0 个可见测试库，`test_library_id` 未配置；目标企业的 Bug type/state ID、待回归查询条件、工作项创建必填字段、评论/附件主体、状态流转和精确权限也没有冻结。Phase 3 已能在本地生成不可变、可追溯的 runner 报告，因此 Phase 4 可以先完成不依赖 TestHub、绝不进行远端写入的工程边界。

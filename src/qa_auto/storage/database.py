@@ -217,12 +217,24 @@ class Database:
         except sqlite3.IntegrityError:
             with self.connect() as connection:
                 row = connection.execute(
-                    "SELECT operation, request_hash FROM idempotency_records WHERE key = ?", (key,)
+                    "SELECT operation, request_hash, status FROM idempotency_records WHERE key = ?",
+                    (key,),
                 ).fetchone()
             if row and (row["operation"] != operation or row["request_hash"] != request_hash):
                 raise ValueError(
                     "idempotency key reused with different operation or payload"
                 ) from None
+            if row and row["status"] == "failed":
+                with self.connect() as connection:
+                    connection.execute(
+                        """
+                        UPDATE idempotency_records
+                        SET status = 'pending', response_ref = NULL, updated_at = ?
+                        WHERE key = ? AND status = 'failed'
+                        """,
+                        (now, key),
+                    )
+                return True
             return False
 
     def complete_idempotency(self, key: str, response_ref: str) -> None:
@@ -235,6 +247,30 @@ class Database:
                 """,
                 (response_ref, datetime.now(UTC).isoformat(), key),
             )
+
+    def fail_idempotency(self, key: str, *, status: str) -> None:
+        if status not in {"failed", "uncertain"}:
+            raise ValueError("invalid idempotency failure status")
+        with self.connect() as connection:
+            connection.execute(
+                """
+                UPDATE idempotency_records
+                SET status = ?, updated_at = ?
+                WHERE key = ?
+                """,
+                (status, datetime.now(UTC).isoformat(), key),
+            )
+
+    def get_idempotency(self, key: str) -> dict[str, Any] | None:
+        with self.connect() as connection:
+            row = connection.execute(
+                """
+                SELECT key, operation, request_hash, response_ref, status, updated_at
+                FROM idempotency_records WHERE key = ?
+                """,
+                (key,),
+            ).fetchone()
+        return dict(row) if row else None
 
     def audit(
         self,
@@ -574,6 +610,71 @@ class Database:
             if existing is None:
                 raise
             return False, existing[0]
+
+    def save_defect_draft(
+        self,
+        draft: DefectDraft,
+        *,
+        status: str,
+        remote_work_item_id: str | None = None,
+    ) -> None:
+        if status not in {"local_draft", "published", "failed", "uncertain"}:
+            raise ValueError("invalid defect draft status")
+        now = datetime.now(UTC).isoformat()
+        with self.connect() as connection:
+            existing = connection.execute(
+                """
+                SELECT draft_id FROM defect_drafts
+                WHERE project_id = ? AND failure_fingerprint = ? AND dedup_window = ?
+                """,
+                (draft.local_project_id, draft.failure.fingerprint, draft.dedup_window),
+            ).fetchone()
+            if existing is not None and existing["draft_id"] != draft.draft_id:
+                raise ValueError("defect fingerprint is already bound to a different draft")
+            connection.execute(
+                """
+                INSERT INTO defect_drafts (
+                    draft_id, project_id, failure_fingerprint, dedup_window,
+                    source_run_id, draft_json, status, remote_work_item_id,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(draft_id) DO UPDATE SET
+                    draft_json=excluded.draft_json,
+                    status=excluded.status,
+                    remote_work_item_id=excluded.remote_work_item_id,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    draft.draft_id,
+                    draft.local_project_id,
+                    draft.failure.fingerprint,
+                    draft.dedup_window,
+                    draft.source_run_id,
+                    draft.model_dump_json(),
+                    status,
+                    remote_work_item_id,
+                    now,
+                    now,
+                ),
+            )
+
+    def get_defect_draft_record(
+        self,
+        *,
+        project_id: str,
+        failure_fingerprint: str,
+        dedup_window: str,
+    ) -> dict[str, Any] | None:
+        with self.connect() as connection:
+            row = connection.execute(
+                """
+                SELECT draft_id, source_run_id, status, remote_work_item_id, updated_at
+                FROM defect_drafts
+                WHERE project_id = ? AND failure_fingerprint = ? AND dedup_window = ?
+                """,
+                (project_id, failure_fingerprint, dedup_window),
+            ).fetchone()
+        return dict(row) if row else None
 
     def get_defect_draft(
         self,

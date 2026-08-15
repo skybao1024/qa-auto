@@ -1,0 +1,4 @@
+interface:
+  display_name: "Submit PingCode Bugs"
+  short_description: "Submit confirmed test failures as PingCode Bugs"
+  default_prompt: "Use $submit-pingcode-bugs to discover the PUL Bug schema, preview every failed test, and submit the confirmed Bugs."

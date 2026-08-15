@@ -9,6 +9,7 @@ from qa_auto.domain.runs import CaseStatus
 
 
 class DefectPublishState(StrEnum):
+    LOCAL_DRAFT = "local_draft"
     DISABLED = "disabled"
     MOCK = "mock"
 
@@ -50,9 +51,9 @@ class DefectDraft(BaseModel):
     failure: FailureFact
     evidence: DefectEvidence
     remote_actor: Literal["enterprise_application"] = "enterprise_application"
-    remote_create_enabled: Literal[False] = False
+    remote_create_enabled: bool = True
     status_transition_requested: Literal[False] = False
-    disabled_reasons: tuple[str, ...]
+    disabled_reasons: tuple[str, ...] = ()
 
 
 class DefectDuplicateMatch(BaseModel):
@@ -78,11 +79,11 @@ class DefectDraftPreview(BaseModel):
     candidates: tuple[DefectDraftCandidate, ...]
     read_only: Literal[True] = True
     requires_confirmation: Literal[True] = True
-    remote_create_tool_available: Literal[False] = False
+    remote_create_tool_available: Literal[True] = True
     side_effects_if_recorded: tuple[str, ...] = (
         "records local defect drafts and deduplication state in SQLite",
         "records a local audit event",
-        "does not send any PingCode request",
+        "does not send any PingCode request; use the separate confirmed Bug submission tool",
     )
 
 
@@ -103,4 +104,4 @@ class DefectDraftRecordResult(BaseModel):
     preview_id: str
     run_id: str
     results: tuple[DefectPublishResult, ...]
-    pingcode_write: Literal["disabled"] = "disabled"
+    pingcode_write: Literal["not_requested"] = "not_requested"

@@ -16,7 +16,7 @@ Phase 4 已实现本地失败草稿和精确回归，但当前目录不是 Git r
 4. ZIP 恢复拒绝绝对路径、`..`、符号链接、多根目录和额外文件；恢复后必须重跑 checksum 与插件预检。损坏或不完整包不能执行。
 5. runner 环境秘密检查从精确键扩展到子串策略，阻止带业务前缀的 Token/API key/session/private-key 变量。脱敏覆盖 Bearer/Basic、认证/Cookie/API-key header、query 和 assignment 形式。
 6. Prompt injection 不作为“文本分类后放行”的问题处理。所有远端标题、描述、评论、步骤和建议理由始终是数据；只有本地稳定 ID、配置 allowlist、预览 digest 和显式确认能影响工具、命令或权限。
-7. live PingCode 写工具继续不注册；现有 disabled adapter 和 0-write contract 不因打包阶段改变。Phase 5 不新增 live 查询。
+7. 本 ADR 当时冻结的 0-write 分发基线由 ADR 0008 扩展：Bug 创建工具可注册，但仍必须通过同一打包、安全、恢复和精确确认门禁。
 8. marketplace 只允许通过 `plugin-creator` helper/CLI 管理。只有读回 marketplace 并确认其解析路径指向正在修改的源码时，才允许按 cachebuster 流程重装；否则记录阻塞。
 9. 卸载必须区分插件文件、项目运行数据和 Keychain 连接。删除连接只能通过显式 `qa-auto disconnect`；插件卸载不能隐式删除报告或改变 PingCode 资源。
 

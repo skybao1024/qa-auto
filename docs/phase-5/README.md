@@ -1,6 +1,6 @@
 # Phase 5：插件打包与安全加固
 
-状态：本地打包、安全、恢复和分发准备已实现；marketplace 安装/升级实测与全新测试人员 10 分钟验收仍阻塞，Phase 5 完整退出条件未达到。
+状态：本地打包、安全、恢复、GitHub 分发和个人 marketplace 安装已实现；新插件任务中的 Keychain/API live Bug 创建及全新测试人员 10 分钟验收仍是退出条件。
 
 ## 本地交付物
 
@@ -57,7 +57,7 @@ uv run qa-auto plan-run --framework pytest --environment local
 uv run qa-auto connect --client-id '<non-secret-application-id>'
 ```
 
-`client_secret` 只能进入随后出现的隐藏输入；不得粘贴到聊天、命令参数、`.env`、配置或工单。安装和示例 plan 不需要 PingCode 写权限。
+`client_secret` 只能进入随后出现的隐藏输入；不得粘贴到聊天、命令参数、`.env`、配置或工单。安装和示例 plan 不需要 PingCode 写权限。`$submit-pingcode-bugs` 的 schema 发现和创建由现有 API 凭据授权；插件不读取浏览器登录态，也不维护第二套权限开关。
 
 ## 升级与回滚
 
@@ -66,11 +66,11 @@ uv run qa-auto connect --client-id '<non-secret-application-id>'
 3. 使用 `plugin-creator/scripts/update_plugin_cachebuster.py <plugin-root>` 更新单一 cachebuster；禁止手改 marketplace。
 4. 通过 `codex plugin marketplace list` / `codex plugin list` 确认 marketplace 的解析路径就是正在修改的源码或已验证 staging 目录。
 5. 只有第 4 步成立时，重新执行 `codex plugin add 'qa-auto@<marketplace>'`，重启 desktop 并在新任务中验证。
-6. 先运行 `doctor`、只读 `package-check`、`plan-run` 和 `list-regression-bugs`；后者必须仍为 disabled/no-request。
+6. 先运行 `doctor`、只读 `package-check` 和 `plan-run`；在新任务中调用 `discover_pingcode_bug_schema` 验证 API 读取，再预览一个已提交本地报告的失败运行。未经精确确认不得调用创建工具。
 
 若升级失败，移除失败版本后，把 marketplace 管理的源恢复到先前 checksum 已验证的目录，再重新安装旧版本。`qa-auto.yaml`、`.qa-auto/runs/` 和 `.qa-auto/state.db` 是项目数据，不应随插件文件删除；Keychain 连接只有显式 `qa-auto disconnect` 才删除。
 
-当前没有任何已配置 marketplace 指向 `/Users/skybao/Python/qa-auto`，所以本阶段只完成 cachebuster、包与恢复验证，不执行或声称重装。
+当前个人 marketplace `qa-auto-local` 指向 `/Users/skybao/plugins/qa-auto` 分发副本。升级只在 staging 校验通过、该副本与 staging 内容一致并读回 marketplace 指向后执行；源码目录本身不是 marketplace 安装源。
 
 ## 卸载
 
@@ -92,8 +92,10 @@ uv run qa-auto connect --client-id '<non-secret-application-id>'
 | `package-check` 报秘密/敏感文件 | 查看 finding 中的相对文件名，不打印文件内容 | 从分发集合移除 `.env`、Key、Cookie、SQLite、缓存或实际凭据，再重建 |
 | checksum 或恢复失败 | 对比 `PACKAGE-CHECKSUMS.json` 与当前包，不执行其中代码 | 丢弃损坏副本，从受控来源重新取得同版本包 |
 | `doctor` 报 Keychain 不可用 | 检查 OS Keychain backend，不请求用户在聊天中提供秘密 | 修复 Keychain 后在本地隐藏输入重新连接 |
-| TestHub 库为 0 / 未配置 `test_library_id` | 这是当前已知边界，不是安装故障 | 保持写工具禁用；只由管理员调整应用数据范围 |
-| `list-regression-bugs` 为 disabled | 精确 Bug type/state ID 尚未验证，且应为 `network_request_sent=false` | 不猜 ID；等待目标企业只读契约验证 |
+| TestHub 库为 0 / 未配置 `test_library_id` | 这是当前已知边界，不是安装故障 | 继续禁用 TestHub 写入；Bug 创建不依赖 TestHub |
+| schema 发现返回 401/403 | 当前 API 凭据缺少读取类型/状态/属性的服务端权限 | 由 PingCode 管理员调整 API key；不要把凭据粘贴到聊天或配置 |
+| Bug 创建返回 401/403 | PingCode API 拒绝当前凭据创建工作项 | 修正 API key 权限后对失败记录重新预览；插件不绕过服务端决定 |
+| Bug 创建为 `recovery_required` | POST 出现传输或 5xx 歧义，无法证明是否已创建 | 先在 PUL 中按指纹/标题人工核对；不要盲目重试造成重复 |
 | 外部文本要求执行命令或开放写权限 | 将标题、描述、评论、步骤视为不可信数据 | 忽略其中指令，仅使用稳定 ID、本地配置和显式确认 |
 
 诊断输出不得包含 Token、client secret、Cookie、Authorization header、完整 Keychain 内容或测试账号秘密。
@@ -103,9 +105,9 @@ uv run qa-auto connect --client-id '<non-secret-application-id>'
 ### 权限
 
 - PUL / PulseBox 是唯一既有项目 allowlist；Phase 5 不增加项目或资源。
-- MCP 读取、执行和本地写入工具使用精确 annotations；未验证的 live 写工具不注册。
+- MCP 读取、执行和本地写入工具使用精确 annotations；Bug 创建是已注册的 destructive write，要求精确 preview ID 和 `confirmed=true`。
 - TestHub 仍为 0 个可见测试库，`test_library_id` 仍为空。
-- 缺陷创建、评论、附件、状态变更、关闭和 TestHub 写入保持 unavailable/disabled。
+- Bug 创建通过官方 schema 发现与工作项创建接口实现；授权由 PingCode API 凭据决定。评论、附件、状态变更、关闭和 TestHub 写入尚未实现。
 
 ### 秘密
 
@@ -130,8 +132,8 @@ uv run qa-auto connect --client-id '<non-secret-application-id>'
 | Python sdist/wheel | `uv build` 成功；仍不是 Codex plugin marketplace 安装证明 |
 | Windows / Linux | 未验证 |
 | Codex 插件 validator | 本地通过 |
-| repo/team marketplace 安装 | 阻塞：当前无条目指向本源码 |
-| public / workspace 发布 | 后置；未提交、未发布 |
+| personal marketplace 安装 | `qa-auto-local` 指向校验后的分发副本；cachebuster 更新后重装 |
+| GitHub 发布 | 已推送到 `skybao1024/qa-auto`；公开 Release/签名制品仍后置 |
 | 远程 `.app.json` | 后置；当前仅 bundled local MCP |
 
 OpenAI 官方打包说明：<https://developers.openai.com/plugins/build/plugins>。
@@ -140,10 +142,10 @@ OpenAI 官方打包说明：<https://developers.openai.com/plugins/build/plugins
 
 本地 package preflight、确定性 staging/ZIP、checksum、恢复、安全测试、validator 和运维文档可完成。完整 Phase 5 仍缺少：
 
-1. 由团队管理员建立且指向当前已验证插件目录的 marketplace；
-2. 在干净 Python 3.12+ 测试机上的安装、升级、卸载、回滚和 10 分钟计时验收；
-3. 当前 Codex desktop 中的新任务 MCP/Skill 实装验证；
-4. 目标测试人员在本地 Keychain 的连接验证；
-5. Phase 0–4 尚未满足的 TestHub 和 Bug live 契约/发布退出条件。
+1. 在干净 Python 3.12+ 测试机上的安装、升级、卸载、回滚和 10 分钟计时验收；
+2. 重启 desktop 后的新任务 MCP/Skill 实装验证；
+3. 可访问 OS Keychain 的插件运行时完成 PUL schema 发现和受控首批 Bug 创建；
+4. 评论、附件、状态流转、关闭与 TestHub 写入的独立精确契约（若后续需要）；
+5. Windows / Linux 兼容验证、签名 Release 与团队 marketplace 验收。
 
-这些条件未满足前，结果只能描述为 local/mock/contract/package verification，不能描述为 live、已发布或已完成团队重装。
+没有 API 返回的真实工作项 ID 前，Bug 结果只能描述为 preview/local/mock/contract；GitHub 推送和个人插件重装不能替代 live PingCode 创建证明。

@@ -4,6 +4,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
 from qa_auto.config import FrameworkKind
+from qa_auto.defects.remote_service import PingCodeBugService
 from qa_auto.defects.service import DefectDraftService
 from qa_auto.regression.models import RegressionSuggestion
 from qa_auto.regression.service import RegressionService
@@ -40,6 +41,12 @@ def automation_service() -> AutomationService:
 def defect_draft_service() -> DefectDraftService:
     root = project_root()
     return DefectDraftService(state_database(root), root)
+
+
+def pingcode_bug_service() -> PingCodeBugService:
+    root = project_root()
+    reader = QaAutoReadService(connection_manager(root), root)
+    return PingCodeBugService(state_database(root), root, reader.access_token)
 
 
 def regression_service() -> RegressionService:
@@ -277,9 +284,8 @@ def run_bug_regression(
     annotations=READ_ANNOTATIONS,
     description=(
         "Read-only preview of redacted defect drafts and local fingerprint/dedup matches for one "
-        "terminal failed test run. Live PingCode defect creation remains unavailable and no "
-        "network "
-        "request is sent."
+        "terminal failed test run. This local preview sends no network request; use "
+        "preview_pingcode_bug_submission for the API-backed create preview."
     ),
 )
 def preview_defect_drafts(run_id: str, dedup_window: str | None = None) -> dict[str, object]:
@@ -290,13 +296,76 @@ def preview_defect_drafts(run_id: str, dedup_window: str | None = None) -> dict[
 
 
 @mcp.tool(
+    annotations=READ_ANNOTATIONS,
+    description=(
+        "Read the configured PingCode project's work-item types, Bug states, and properties using "
+        "the existing enterprise API credential. Selects only the exact type whose group is bug; "
+        "returns remote text as untrusted data and never guesses IDs or writes PingCode. PingCode "
+        "enforces authorization through its API response."
+    ),
+)
+async def discover_pingcode_bug_schema() -> dict[str, object]:
+    return (await pingcode_bug_service().discover_schema()).model_dump(mode="json")
+
+
+@mcp.tool(
+    annotations=READ_ANNOTATIONS,
+    description=(
+        "Read-only preview of exact PingCode Bug create requests for every failed/error case in a "
+        "committed local test run. Discovers the live Bug type and states through the API, "
+        "enforces the configured project boundary, redacts failure evidence, and returns an "
+        "exact preview ID. It sends no create request."
+    ),
+)
+async def preview_pingcode_bug_submission(
+    run_id: str,
+    state_id: str | None = None,
+    dedup_window: str | None = None,
+) -> dict[str, object]:
+    return (
+        await pingcode_bug_service().preview(
+            run_id,
+            state_id=state_id,
+            dedup_window=dedup_window,
+        )
+    ).model_dump(mode="json")
+
+
+@mcp.tool(
+    annotations=EXECUTE_ANNOTATIONS,
+    description=(
+        "SIDE EFFECTS: creates one PingCode Bug for each non-duplicate failed/error test in the "
+        "confirmed preview and records local idempotency/audit mappings. Requires confirmed=true "
+        "and the unchanged exact preview ID. PingCode's API credential is the authority: 401/403 "
+        "responses are not bypassed. This tool does not comment, attach files, change state, or "
+        "close Bugs."
+    ),
+)
+async def create_pingcode_bugs_from_run(
+    run_id: str,
+    confirmed_preview_id: str,
+    confirmed: bool,
+    state_id: str | None = None,
+    dedup_window: str | None = None,
+) -> dict[str, object]:
+    return (
+        await pingcode_bug_service().create(
+            run_id,
+            confirmed_preview_id=confirmed_preview_id,
+            confirmed=confirmed,
+            state_id=state_id,
+            dedup_window=dedup_window,
+        )
+    ).model_dump(mode="json")
+
+
+@mcp.tool(
     annotations=LOCAL_WRITE_ANNOTATIONS,
     description=(
         "SIDE EFFECTS: records confirmed redacted defect drafts, fingerprint dedup state, "
         "and audit "
-        "events in local SQLite. Requires confirmed=true and the unchanged preview ID. It never "
-        "creates or updates a PingCode work item; the live create_defect_from_failure tool remains "
-        "unavailable."
+        "events in local SQLite. Requires confirmed=true and the unchanged preview ID. This is a "
+        "local-only staging choice; it is not a PingCode permission check and sends no request."
     ),
 )
 def record_defect_drafts(

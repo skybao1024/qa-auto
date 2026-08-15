@@ -2,7 +2,7 @@
 
 QA Auto 是一个 Codex Skill + 本地 MCP Server 插件，用于生成可评审测试、执行经过确认的本地 Pytest/Playwright 自动化，并为受控 PingCode 工作流准备原始结果与报告证据。
 
-当前实现范围包括 Phase 0 可执行契约、Phase 1 连接层、Phase 2 本地/mock/contract 用例资产与同步预览、Phase 3 本地 Runner/报告、Phase 4 本地失败指纹/缺陷草稿/精确 profile Bug 回归，以及 Phase 5 可复现插件包、安全预检和恢复验证。真实 PingCode 写入在测试企业完成契约实测前保持关闭；MVP 不包含 CI、Webhook 后台监听、远程 Runner 或无人值守回归。
+当前实现范围包括 Phase 0 可执行契约、Phase 1 连接层、Phase 2 本地/mock/contract 用例资产与同步预览、Phase 3 本地 Runner/报告、Phase 4 失败指纹与精确 profile Bug 回归，以及 Phase 5 可复现插件包、安全预检、API schema 发现和逐失败测试的 PingCode Bug 提交。MVP 不包含 CI、Webhook 后台监听、远程 Runner 或无人值守回归。
 
 ## 开发安装
 
@@ -56,7 +56,7 @@ uv run qa-auto run \
 
 ## Phase 4 缺陷草稿与 Bug 回归
 
-失败运行先生成只读、已脱敏、可去重的缺陷草稿预览；确认后只记录本地 SQLite 草稿与审计，不创建 PingCode Bug：
+失败运行先生成只读、已脱敏、可去重的缺陷草稿预览；也可以只记录本地 SQLite 草稿与审计：
 
 ```bash
 uv run qa-auto preview-defects '<run-id>'
@@ -77,6 +77,8 @@ uv run qa-auto regress '<stable-work-item-id>' \
 
 `list-regression-bugs` 当前明确返回 disabled/no-request；不会把显示状态名猜成远端 type/state ID。已选 Bug 可通过现有只读工作项工具验证并进行本地回归。回归结果的 PingCode 评论、附件、状态更新和关闭操作全部保持禁用。
 
+安装后的 `$submit-pingcode-bugs` 工作流使用 `discover_pingcode_bug_schema` 读取 PUL 的真实 Bug 类型/状态/属性，通过 `preview_pingcode_bug_submission` 生成逐失败测试的精确请求，并仅在确认未变化的 preview ID 后调用 `create_pingcode_bugs_from_run`。权限由 PingCode API 凭据和服务端 401/403 决定；项目 allowlist、脱敏、确认与幂等是本地安全边界。评论、附件、状态更新和关闭尚未实现。
+
 详细状态见 `docs/phase-4/README.md`。
 
 ## Phase 5 打包与安全验证
@@ -91,7 +93,7 @@ uv run --offline qa-auto verify-plugin-package dist/qa-auto
 
 ZIP 是运输/恢复载体；marketplace 应指向验证后的插件目录。安装、升级、卸载、回滚、兼容矩阵和故障排查见 `docs/phase-5/README.md`。
 
-当前没有任何已配置 marketplace 指向本源码，因此不能执行或声称团队安装/重装成功。marketplace 只能由管理员通过 `plugin-creator` helper/CLI 管理，不手改 `marketplace.json`。
+个人 marketplace `qa-auto-local` 指向经过校验的分发副本；升级时先验证、用 `plugin-creator` helper 更新 cachebuster，再更新该副本并重装。绝不手改 `marketplace.json`。
 
 ## 秘密边界
 
@@ -110,12 +112,11 @@ uv run qa-auto connect --client-id '<non-secret-application-id>'
 
 命令随后会隐藏输入 `client_secret`；不要把 secret 粘贴到聊天或写入项目。
 
-首次只读验证时，PingCode 应用只开放：
+PingCode 应用权限由团队在 API 凭据中管理。插件不维护第二套权限开关；至少需要以下 API 能力才能发现 schema 并创建 Bug：
 
-- `项目管理 · 项目`：只读；
-- `项目管理 · 工作项`：只读；
-- 其他范围：无权限。
+- `项目管理 · 项目/工作项配置`：读取工作项类型、状态和属性；
+- `项目管理 · 工作项`：创建工作项。
 
-报告附件、评论和 TestHub 写入权限等到只读实测通过后再按需增加。Client Credentials 是不区分用户身份的企业令牌；插件可以按稳定 Bug ID 指定目标，但不能冒充 Bug 负责人或其他用户。
+即使凭据拥有更多权限，插件当前也不会评论、上传附件、变更/关闭 Bug 或写 TestHub，因为这些能力尚未实现精确契约。Client Credentials 是不区分用户身份的企业令牌；插件不能冒充 Bug 负责人或其他用户。
 
 详细基线见 `docs/development-plan.md`，阶段记录见 `docs/phase-0/README.md`、`docs/phase-1/README.md` 和 `docs/phase-2/README.md`。

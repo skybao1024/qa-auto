@@ -15,28 +15,32 @@ class DefectPublishAdapter(ABC):
     def publish(self, draft: DefectDraft, *, trace_id: str) -> DefectPublishResult: ...
 
 
-class DisabledPingCodeDefectPublisher(DefectPublishAdapter):
-    """Records a local draft and never performs network I/O."""
+class LocalDefectDraftPublisher(DefectPublishAdapter):
+    """Records the explicitly selected local-draft step without network I/O."""
 
     def __init__(self, database: Database) -> None:
         self.database = database
 
     def publish(self, draft: DefectDraft, *, trace_id: str) -> DefectPublishResult:
-        created, existing = self.database.record_defect_draft(draft, status="disabled")
+        created, existing = self.database.record_defect_draft(draft, status="local_draft")
         self.database.audit(
             trace_id=trace_id,
             actor="local_tester",
             action="create_defect_from_failure",
             resource=draft.draft_id,
-            outcome="disabled" if created else "duplicate_disabled",
+            outcome="local_draft" if created else "duplicate_local_draft",
         )
         return DefectPublishResult(
             draft_id=draft.draft_id,
-            state=DefectPublishState.DISABLED,
+            state=DefectPublishState.LOCAL_DRAFT,
             duplicate=not created,
             matched_source_run_id=existing.source_run_id if existing is not None else None,
-            reasons=draft.disabled_reasons,
+            reasons=("local draft recorded; PingCode submission was not requested",),
         )
+
+
+# Backward-compatible import name for Phase 4 callers. It no longer represents a permission gate.
+DisabledPingCodeDefectPublisher = LocalDefectDraftPublisher
 
 
 class MockPingCodeDefectPublisher(DefectPublishAdapter):

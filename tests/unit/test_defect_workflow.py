@@ -103,7 +103,7 @@ def test_defect_draft_preview_and_confirmed_record_are_locally_idempotent(
     draft = preview.candidates[0].draft
 
     assert preview.read_only is True
-    assert draft.remote_create_enabled is False
+    assert draft.remote_create_enabled is True
     assert draft.status_transition_requested is False
     assert "should-not-leak" not in draft.model_dump_json()
     assert preview.candidates[0].duplicate is None
@@ -126,7 +126,7 @@ def test_defect_draft_preview_and_confirmed_record_are_locally_idempotent(
         confirmed=True,
     )
 
-    assert first.results[0].state is DefectPublishState.DISABLED
+    assert first.results[0].state is DefectPublishState.LOCAL_DRAFT
     assert first.results[0].duplicate is False
     assert second.results[0].duplicate is True
     assert second_preview.candidates[0].duplicate is not None

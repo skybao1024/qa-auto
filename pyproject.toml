@@ -1,0 +1,74 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "qa-auto"
+version = "0.1.0"
+description = "Local Codex plugin for AI-assisted test generation, execution, and PingCode regression workflows."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+authors = [{ name = "QA Auto Team" }]
+dependencies = [
+  "httpx>=0.28,<1",
+  "keyring>=25,<26",
+  "mcp>=1.13,<2",
+  "pydantic>=2.11,<3",
+  "pydantic-settings>=2.10,<3",
+  "PyYAML>=6.0,<7",
+  "typer>=0.16,<1",
+]
+
+[project.optional-dependencies]
+dev = [
+  "mypy>=1.17,<2",
+  "pytest>=8.4,<9",
+  "pytest-cov>=6.2,<7",
+  "respx>=0.22,<1",
+  "ruff>=0.12,<1",
+  "types-PyYAML>=6.0,<7",
+]
+
+[project.scripts]
+qa-auto = "qa_auto.cli.app:main"
+qa-auto-mcp = "qa_auto.mcp.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/qa_auto"]
+
+[tool.pytest.ini_options]
+addopts = "-ra --strict-config --strict-markers"
+testpaths = ["tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["qa_auto"]
+omit = [
+  "src/qa_auto/__main__.py",
+  "src/qa_auto/cli/*",
+  "src/qa_auto/mcp/*",
+  "src/qa_auto/runtime.py",
+]
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+skip_covered = true
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "RUF"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["qa_auto"]
+warn_unused_ignores = true

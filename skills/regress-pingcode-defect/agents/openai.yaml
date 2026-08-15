@@ -1,0 +1,4 @@
+interface:
+  display_name: "Regress PingCode Defect"
+  short_description: "Run an exact local regression for a selected Bug"
+  default_prompt: "Use $regress-pingcode-defect to preview an exact local regression for a selected Bug."

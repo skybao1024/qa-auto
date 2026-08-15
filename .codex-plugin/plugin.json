@@ -1,0 +1,35 @@
+{
+  "name": "qa-auto",
+  "version": "0.1.0+codex.20260815034751",
+  "description": "Generate reviewable tests, run approved local automation, and prepare auditable PingCode workflows.",
+  "author": {
+    "name": "QA Auto Team"
+  },
+  "license": "Proprietary",
+  "keywords": [
+    "qa",
+    "testing",
+    "pingcode",
+    "playwright",
+    "pytest"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "QA Auto",
+    "shortDescription": "Generate, run, and trace local tests with PingCode.",
+    "longDescription": "QA Auto guides reviewable test generation, confirmed local Pytest, Playwright, or JUnit runs, redacted defect drafts, and exact-profile Bug regressions. Its local MCP server uses a Keychain-protected enterprise connection for safe PingCode context; all unverified TestHub and Bug writes remain disabled.",
+    "developerName": "QA Auto Team",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Check this project and prepare QA Auto safely.",
+      "Preview test cases for this PingCode work item.",
+      "Show the regression scope for a PingCode Bug."
+    ],
+    "brandColor": "#2563EB"
+  }
+}

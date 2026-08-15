@@ -1,0 +1,17 @@
+{
+  "project_id": "replace-with-test-project-id",
+  "check_testhub": false,
+  "library_id": "replace-with-test-library-id",
+  "suite_id": "replace-with-test-suite-id",
+  "case_type_id": "replace-with-case-type-id",
+  "plan_type_id": "replace-with-plan-type-id",
+  "user_id": "replace-with-current-user-id",
+  "run_status": "replace-with-verified-enterprise-run-status",
+  "step_status": "replace-with-verified-enterprise-step-status",
+  "work_item_type_id": "replace-with-bug-type-id",
+  "work_item_state_id": "replace-with-bug-state-id",
+  "version_id": "replace-if-required-by-test-enterprise",
+  "relation_id": "replace-only-for-relation-read-check",
+  "work_item_id": "replace-with-test-bug-work-item-id",
+  "artifact_path": "replace-with-safe-sample-report-path"
+}

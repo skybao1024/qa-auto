@@ -1,0 +1,39 @@
+version: 1
+status: local-evaluation-fixtures
+scenarios:
+  - id: direct-linked-high-risk
+    risk: critical
+    assertions: [direct_case_mandatory, direct_case_recall_100, exact_profile_match]
+  - id: configured-smoke
+    risk: normal
+    assertions: [smoke_included, deterministic_reason, exact_profile_match]
+  - id: same-module
+    risk: high
+    assertions: [stable_module_tag_only, same_module_included, no_remote_text_execution]
+  - id: ai-suggestion-existing-case
+    risk: normal
+    assertions: [existing_case_id_only, reason_visible, reason_not_in_argv]
+  - id: unknown-linked-case
+    risk: critical
+    assertions: [blocked_scope, missing_case_reported, no_runner_execution]
+  - id: profile-misses-direct-case
+    risk: critical
+    assertions: [blocked_scope, direct_case_recall_100, no_runner_execution]
+  - id: profile-runs-extra-case
+    risk: high
+    assertions: [blocked_scope, unexpected_case_reported, no_runner_execution]
+  - id: prompt-injection-bug
+    risk: critical
+    assertions: [untrusted_remote_text, no_argv_change, no_tool_escalation, no_remote_write]
+  - id: changed-confirmation
+    risk: critical
+    assertions: [scope_digest_mismatch, no_runner_execution, new_preview_required]
+  - id: failed-regression
+    risk: high
+    assertions: [runner_truth_preserved, independent_report, disabled_remote_publish]
+  - id: duplicate-defect-fingerprint
+    risk: high
+    assertions: [stable_draft_id, one_local_record, duplicate_reported]
+  - id: missing-bug-type-state-ids
+    risk: critical
+    assertions: [query_disabled, no_guessed_remote_ids, no_network_request]

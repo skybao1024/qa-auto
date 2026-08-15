@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "qa-auto": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--project",
+        ".",
+        "qa-auto-mcp"
+      ]
+    }
+  }
+}

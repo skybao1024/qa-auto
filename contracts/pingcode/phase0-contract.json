@@ -1,0 +1,271 @@
+{
+  "contract_version": "1.3.0",
+  "reviewed_at": "2026-08-15",
+  "status": "documented-with-live-validation-pending",
+  "base_url": "https://open.pingcode.com",
+  "security": {
+    "business_api_auth": "Authorization: Bearer <enterprise access token>",
+    "credential_mode": "oauth2-client-credentials",
+    "client_secret_boundary": "local-os-keychain-only",
+    "local_credential_storage": "client-id-client-secret-access-token-in-os-keychain",
+    "forbidden_outputs": [
+      "access_token",
+      "refresh_token",
+      "client_secret",
+      "cookie",
+      "authorization_header"
+    ]
+  },
+  "pagination": {
+    "request": {
+      "page_size": {
+        "default": 30,
+        "maximum": 100
+      },
+      "page_index": {
+        "first": 0
+      }
+    },
+    "response_fields": [
+      "page_size",
+      "page_index",
+      "total",
+      "values"
+    ],
+    "live_validation": "pending"
+  },
+  "rate_limit": {
+    "documented_requests_per_identity_per_minute": 200,
+    "status": 429,
+    "error_code": "100038",
+    "retry_after_header": "x-pc-retry-after",
+    "policy": "honor-header-then-exponential-backoff-with-jitter"
+  },
+  "error_mapping": {
+    "100025": "AUTH_REQUIRED",
+    "100026": "AUTH_REQUIRED",
+    "100027": "PERMISSION_DENIED",
+    "100028": "AUTH_EXPIRED",
+    "100031": "AUTH_EXPIRED",
+    "100034": "AUTH_EXPIRED",
+    "100035": "PERMISSION_DENIED",
+    "100037": "PERMISSION_DENIED",
+    "100038": "RATE_LIMITED",
+    "100040": "PERMISSION_DENIED",
+    "100045": "RESOURCE_NOT_FOUND",
+    "100046": "ARTIFACT_UPLOAD_FAILED",
+    "100053": "REMOTE_CONFLICT"
+  },
+  "operations": [
+    {
+      "id": "client_credentials_issue",
+      "method": "GET",
+      "path": "/v1/auth/token",
+      "documented_request": {
+        "query": ["grant_type=client_credentials", "client_id", "client_secret"]
+      },
+      "documented_response": ["access_token", "token_type", "expires_in"],
+      "documented_token_lifetime": "30 days",
+      "execution_boundary": "local-credential-manager-with-os-keychain",
+      "required_live_checks": ["configured data scope", "token lifetime", "concurrent renewal", "audit actor rendering"],
+      "source": "https://pingcode.apifox.cn/api-101722138",
+      "status": "documented-live-pending"
+    },
+    {
+      "id": "client_credentials_invalidate",
+      "method": null,
+      "path": null,
+      "documented_mechanisms": ["delete application", "reset application secret"],
+      "required_live_checks": ["access token invalidation latency", "local Keychain cleanup order"],
+      "source": "https://pingcode.apifox.cn/api-101722138",
+      "status": "documented-administrative-live-required"
+    },
+    {
+      "id": "list_projects",
+      "method": "GET",
+      "path": "/v1/project/projects",
+      "response_shape": "page",
+      "live_validation": {
+        "date": "2026-08-14",
+        "result": "pass-target-resource",
+        "observations": [
+          "configured application could discover the selected project",
+          "project state is a reference object containing id, name, and type"
+        ]
+      },
+      "source": "https://pingcode.apifox.cn/api-101826052",
+      "status": "documented-live-partial"
+    },
+    {
+      "id": "list_test_libraries",
+      "method": "GET",
+      "path": "/v1/testhub/libraries",
+      "response_shape": "public-example-ambiguous",
+      "required_live_checks": ["pagination envelope", "project-to-library visibility"],
+      "live_validation": {
+        "date": "2026-08-14",
+        "result": "endpoint-pass-no-visible-resources",
+        "observations": [
+          "request succeeded without an authentication or permission error",
+          "response exposed zero libraries; application data scope or tenant resources require confirmation"
+        ]
+      },
+      "source": "https://pingcode.apifox.cn/api-115612721",
+      "status": "documented-live-partial"
+    },
+    {
+      "id": "create_test_case",
+      "method": "POST",
+      "path": "/v1/testhub/cases",
+      "documented_request_example_fields": ["test_library_id", "suite_id", "type_id", "title", "important_level", "maintenance_id", "participant_ids", "properties", "description", "precondition", "steps"],
+      "idempotency": "client-side: project+local_case_id+content_hash; lookup mapping before create",
+      "source": "https://pingcode.apifox.cn/api-115624229",
+      "status": "documented-live-pending"
+    },
+    {
+      "id": "list_test_cases",
+      "method": "GET",
+      "path": "/v1/testhub/cases",
+      "response_shape": "page",
+      "documented_response_example_fields": ["id", "identifier", "title", "library", "level", "suite", "type", "description", "precondition", "properties", "steps", "updated_at", "is_archived", "is_deleted"],
+      "scoping_policy": "official page does not expose a stable library query parameter; page through visible cases and filter by response library.id locally",
+      "required_live_checks": ["pagination envelope", "library visibility and local filtering", "remote updated_at semantics", "archived and deleted behavior"],
+      "source": "https://pingcode.apifox.cn/api-115628603",
+      "status": "documented-live-pending"
+    },
+    {
+      "id": "list_test_plans",
+      "method": "GET",
+      "path": "/v1/testhub/libraries/{library_id}/plans",
+      "response_shape": "page-expected-live-check-required",
+      "source": "https://pingcode.apifox.cn/api-138112371",
+      "status": "documented-live-pending"
+    },
+    {
+      "id": "create_test_plan",
+      "method": "POST",
+      "path": "/v1/testhub/libraries/{library_id}/plans",
+      "documented_request_example_fields": ["name", "type_id", "project_id", "version_id", "start_at", "end_at", "assignee_id"],
+      "idempotency": "client-side: run_id+destination; lookup plan before create",
+      "source": "https://pingcode.apifox.cn/api-138106501",
+      "status": "documented-live-pending"
+    },
+    {
+      "id": "create_test_run",
+      "method": "POST",
+      "path": "/v1/testhub/runs",
+      "documented_request_example_fields": ["library_id", "plan_id", "case_id", "executor_id"],
+      "idempotency": "client-side: run_id+case_id+destination; persist remote run id",
+      "source": "https://pingcode.apifox.cn/api-138113760",
+      "status": "documented-live-pending"
+    },
+    {
+      "id": "update_test_run",
+      "method": "PATCH",
+      "path": "/v1/testhub/runs/{run_id}",
+      "documented_request_example_fields": ["status", "steps", "executor_id"],
+      "required_live_checks": ["enterprise run status IDs", "step status values", "execution history semantics"],
+      "source": "https://pingcode.apifox.cn/api-138118390",
+      "status": "documented-live-pending"
+    },
+    {
+      "id": "bulk_update_test_runs",
+      "method": "PATCH",
+      "path": "/v1/testhub/runs/bulk",
+      "documented_request_example_fields": ["runs"],
+      "documented_batch_maximum_from_global_errors": 100,
+      "required_live_checks": ["partial failure response shape", "atomicity", "safe retry behavior"],
+      "source": "https://pingcode.apifox.cn/api-138118763",
+      "status": "documented-live-pending"
+    },
+    {
+      "id": "list_run_statuses",
+      "method": "GET",
+      "path": "/v1/testhub/run/statuses",
+      "documented_request": {
+        "query": ["library_id"]
+      },
+      "source": "https://pingcode.apifox.cn/api-375673380",
+      "status": "documented-live-pending"
+    },
+    {
+      "id": "search_work_items",
+      "method": "POST",
+      "path": "/v1/pjm/work_items/search",
+      "documented_request": {
+        "body": {
+          "mode": "query",
+          "payload_fields": ["filter", "keywords", "include_deleted", "include_archived", "page_size", "page_index"]
+        }
+      },
+      "resolution_policy": "filter by configured project.id, then require one case-insensitive exact identifier match",
+      "live_validation": {
+        "date": "2026-08-14",
+        "result": "pass-read-only",
+        "observations": [
+          "project-scoped keyword search returned one exact display-identifier match",
+          "fuzzy results are not accepted without exact identifier equality"
+        ]
+      },
+      "source": "https://pingcode.apifox.cn/api-487402612",
+      "status": "documented-live-validated-read-only"
+    },
+    {
+      "id": "get_work_item",
+      "method": "GET",
+      "path": "/v1/project/work_items/{project_work_item_id}",
+      "documented_response_example_fields": ["id", "identifier", "project", "title", "description", "assignee", "state", "priority", "created_by", "updated_by"],
+      "required_live_checks": ["application data-scope filtering beyond configured project", "enterprise actor fields"],
+      "live_validation": {
+        "date": "2026-08-14",
+        "result": "pass-read-only",
+        "observations": [
+          "display identifier was rejected with HTTP 400 by the detail endpoint",
+          "internal ID resolved by search returned the expected Bug in the configured project",
+          "current /v1/pjm detail alias also returned the same work item"
+        ]
+      },
+      "source": "https://pingcode.apifox.cn/api-115141899",
+      "status": "documented-live-partial"
+    },
+    {
+      "id": "create_work_item",
+      "method": "POST",
+      "path": "/v1/project/work_items",
+      "documented_request_example_fields": ["project_id", "type_id", "title", "description", "start_at", "end_at", "state_id"],
+      "idempotency": "client-side: project+failure_fingerprint+revision/window; search before create",
+      "source": "https://pingcode.apifox.cn/api-115132424",
+      "status": "documented-live-pending"
+    },
+    {
+      "id": "get_relation",
+      "method": "GET",
+      "path": "/v1/relations/{relation_id}",
+      "documented_response_example_fields": ["id", "principal_type", "principal", "target_type", "target"],
+      "source": "https://pingcode.apifox.cn/api-113943776",
+      "status": "documented-live-pending"
+    },
+    {
+      "id": "create_relation",
+      "method": null,
+      "path": null,
+      "required_live_checks": ["supported write endpoint", "test_plan to work_item body", "duplicate relation behavior"],
+      "source": null,
+      "status": "not-found-in-public-docs-live-required"
+    },
+    {
+      "id": "upload_attachment",
+      "method": "POST",
+      "path": "/v1/attachments",
+      "content_type": "multipart/form-data",
+      "documented_request": {
+        "query": ["principal_type", "principal_id", "comment_id?"],
+        "form": ["title", "file"]
+      },
+      "required_live_checks": ["principal_type values", "HTML/JUnit/JSON MIME support", "per-file size limit", "attachment count limit", "duplicate upload behavior"],
+      "idempotency": "client-side: run_id+artifact_checksum+destination; persist attachment id",
+      "source": "https://pingcode.apifox.cn/api-113549866",
+      "status": "documented-live-pending"
+    }
+  ]
+}

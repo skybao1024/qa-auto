@@ -1,0 +1,55 @@
+{
+  "contract_version": 1,
+  "phase": 5,
+  "status": "local_package_security_contract_only",
+  "plugin": {
+    "name": "qa-auto",
+    "manifest": ".codex-plugin/plugin.json",
+    "skills": 3,
+    "bundled_mcp": ".mcp.json",
+    "remote_app": "deferred"
+  },
+  "package": {
+    "source_set": "explicit_allowlist",
+    "atomic_stage": true,
+    "deterministic_zip": true,
+    "checksums": "sha256_per_file_and_package_digest",
+    "safe_restore": true,
+    "overwrite_existing_destination": false
+  },
+  "excluded": [
+    ".env",
+    ".qa-auto",
+    ".coverage",
+    "__pycache__",
+    "credentials",
+    "project_qa_auto_yaml",
+    "tests"
+  ],
+  "security": {
+    "remote_text_trust": "untrusted_data_only",
+    "runner_shell": false,
+    "runner_argv": "local_config_allowlist_only",
+    "runner_secret_environment": "forbidden_by_name_and_substring",
+    "live_write_tools_registered": false,
+    "prompt_injection_can_change_permissions": false
+  },
+  "pingcode_boundary": {
+    "configured_project": "PUL / PulseBox only",
+    "testhub_visible_libraries": 0,
+    "test_library_id_configured": false,
+    "additional_live_queries": 0,
+    "writes": 0,
+    "defect_create": "unavailable",
+    "comment": "disabled",
+    "attachment": "disabled",
+    "status_transition": "disabled",
+    "close_bug": "disabled"
+  },
+  "distribution": {
+    "marketplace_points_to_current_source": false,
+    "reinstall_performed": false,
+    "public_publish": "deferred",
+    "clean_machine_acceptance": "blocked"
+  }
+}

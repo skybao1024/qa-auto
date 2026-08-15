@@ -1,0 +1,4 @@
+interface:
+  display_name: "Run Automation"
+  short_description: "Plan and run confirmed local test automation"
+  default_prompt: "Use $run-automation to preview and run an exact confirmed local test scope."

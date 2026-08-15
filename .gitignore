@@ -1,0 +1,15 @@
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+__pycache__/
+*.py[cod]
+.coverage
+htmlcov/
+.env
+.env.*
+!.env.example
+qa-auto.local.json
+spikes/pingcode.live.json
+.qa-auto/
+dist/

@@ -1,0 +1,26 @@
+version: 1
+project:
+  name: qa-auto
+frameworks:
+- type: pytest
+  command: pytest -q --junitxml={junit_path}
+  timeout_seconds: 900
+- type: playwright
+  command: npx playwright test --reporter=junit
+  timeout_seconds: 900
+pingcode:
+  project_id: 6a7f1ab8254386217e598393
+cases:
+  directory: qa-cases
+regression:
+  fixed_states:
+  - 待回归
+  smoke_tags:
+  - smoke
+  require_approval_for_high_risk: true
+artifacts:
+  include:
+  - junit
+  - screenshot
+  - trace
+  retention_days: 30

@@ -1,0 +1,61 @@
+{
+  "contract_version": 1,
+  "phase": 4,
+  "status": "local_mock_contract_only",
+  "project_boundary": {
+    "allowlist": "qa-auto.yaml pingcode.project_id only",
+    "configured_project": "PUL / PulseBox",
+    "testhub_visible_libraries": 0,
+    "test_library_id_configured": false
+  },
+  "verified_read_boundary": {
+    "selected_work_item": "existing get_work_item_context allowlist check",
+    "pending_bug_query": "disabled_no_request",
+    "requires_exact_remote_ids": [
+      "project_id",
+      "bug_type_id",
+      "fixed_state_id"
+    ]
+  },
+  "local_operations": {
+    "failure_fingerprint": "runner_fact_only_redacted_v1",
+    "defect_dedup_key": "project+failure_fingerprint+dedup_window",
+    "regression_selection": "exact_configured_profile_case_set",
+    "execution": "phase3_confirmed_local_runner",
+    "reports": [
+      "report.html",
+      "summary.json",
+      "junit.xml",
+      "run.log",
+      "artifacts/"
+    ]
+  },
+  "remote_write_operations": {
+    "create_defect_from_failure": "unavailable",
+    "publish_regression_outcome": "unavailable",
+    "comment": "disabled",
+    "attachment": "disabled",
+    "status_transition": "disabled",
+    "close_bug": "disabled",
+    "network_requests_allowed": false
+  },
+  "mock_adapters": [
+    "MockPingCodeBugReader",
+    "MockPingCodeDefectPublisher",
+    "MockPingCodeRegressionPublisher"
+  ],
+  "unverified_remote_contracts": [
+    "Bug type and regression state stable IDs",
+    "pending Bug search filter and pagination semantics",
+    "work-item create required fields and properties",
+    "comment and attachment principal/body semantics",
+    "attachment MIME and size limits",
+    "minimum permissions and enterprise-application actor display",
+    "429, partial failure, conflict, and idempotent recovery"
+  ],
+  "secret_policy": {
+    "credentials_in_contract": false,
+    "authorization_headers_in_contract": false,
+    "remote_text_trust": "untrusted_data_only"
+  }
+}

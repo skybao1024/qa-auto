@@ -1,0 +1,4 @@
+interface:
+  display_name: "Prepare QA Auto"
+  short_description: "Configure QA Auto and verify PingCode safely"
+  default_prompt: "Use $setup-qa-auto to configure this test project and verify its read-only PingCode connection."

@@ -8,6 +8,7 @@ import shutil
 import tempfile
 import tomllib
 import zipfile
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -19,9 +20,10 @@ REQUIRED_FILES = (
     Path("README.md"),
     Path("docs/phase-5/README.md"),
     Path("pyproject.toml"),
+    Path("runtime-requirements.txt"),
     Path("uv.lock"),
 )
-PACKAGE_TREES = (Path("skills"), Path("src/qa_auto"))
+PACKAGE_TREES = (Path("skills"), Path("src/qa_auto"), Path("contracts/qa-auto-v2"))
 DENIED_NAMES = {
     ".coverage",
     ".env",
@@ -177,6 +179,8 @@ def _metadata_findings(root: Path) -> tuple[str | None, str | None, list[str]]:
         version = manifest_version
     else:
         findings.append("plugin manifest version is missing")
+    if manifest.get("mcpServers") != "./.mcp.json":
+        findings.append("plugin manifest MCP path must be ./.mcp.json at the plugin root")
 
     project_data = project.get("project")
     if not isinstance(project_data, dict):
@@ -198,14 +202,23 @@ def _metadata_findings(root: Path) -> tuple[str | None, str | None, list[str]]:
     if not isinstance(server, dict):
         findings.append("bundled qa-auto MCP server configuration is missing")
     else:
-        if server.get("command") != "uv":
-            findings.append("bundled MCP server must use the pinned uv project runtime")
+        if server.get("command") != "qa-auto-mcp":
+            findings.append("bundled MCP server must use the prepared QA Auto runtime")
         args = server.get("args")
-        if not isinstance(args, list) or args[:3] != ["run", "--project", "."]:
-            findings.append("bundled MCP server must run from the packaged uv project")
-        if not isinstance(args, list) or "qa-auto-mcp" not in args:
-            findings.append("bundled MCP server entry point is missing")
-        if any(key in server for key in ("env", "headers", "token")):
+        expected_args: list[str] = []
+        if args != expected_args:
+            findings.append(
+                "bundled MCP server must not resolve dependencies inside a Codex task"
+            )
+        expected_environment = {
+            "PLAYWRIGHT_BROWSERS_PATH": "0",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        if server.get("env") != expected_environment:
+            findings.append(
+                "bundled MCP server must pass only its non-secret runtime roots and controls"
+            )
+        if any(key in server for key in ("headers", "token", "http_headers")):
             findings.append("bundled MCP configuration must not embed credentials or headers")
     return name, version, findings
 
@@ -315,25 +328,113 @@ def verify_staged_plugin(staged_root: Path) -> PackageReport:
     )
 
 
-def build_plugin_archive(staged_root: Path, destination: Path) -> Path:
-    report = verify_staged_plugin(staged_root)
-    if not report.ok:
-        raise ValueError("staged plugin verification failed")
-    target = destination.expanduser().resolve()
-    if target.exists():
-        raise FileExistsError(f"archive destination already exists: {target}")
-    target.parent.mkdir(parents=True, exist_ok=True)
+def verify_declared_plugin(staged_root: Path) -> PackageReport:
+    """Verify a previous package against its own checksum manifest for safe recovery only."""
     root = staged_root.expanduser().resolve()
+    findings: list[str] = []
+    name: str | None = None
+    version: str | None = None
+    declared_digest: str | None = None
+    records: list[PackageFile] = []
+    expected_paths: set[str] = set()
+    try:
+        payload = _load_json(root / PACKAGE_CHECKSUMS)
+        if payload.get("schema_version") != 1:
+            raise ValueError("unsupported package checksum schema")
+        raw_name = payload.get("plugin_name")
+        raw_version = payload.get("plugin_version")
+        raw_digest = payload.get("package_digest")
+        raw_files = payload.get("files")
+        if not isinstance(raw_name, str) or not isinstance(raw_version, str):
+            raise ValueError("package identity is missing from checksum manifest")
+        if not isinstance(raw_digest, str) or not isinstance(raw_files, list):
+            raise ValueError("package digest or files are missing from checksum manifest")
+        name = raw_name
+        version = raw_version
+        declared_digest = raw_digest
+        for item in raw_files:
+            if not isinstance(item, dict):
+                raise ValueError("checksum file entries must be objects")
+            raw_path = item.get("path")
+            raw_sha256 = item.get("sha256")
+            raw_size = item.get("size")
+            if (
+                not isinstance(raw_path, str)
+                or not isinstance(raw_sha256, str)
+                or not isinstance(raw_size, int)
+            ):
+                raise ValueError("checksum file entries are invalid")
+            relative = PurePosixPath(raw_path)
+            if (
+                relative.is_absolute()
+                or not relative.parts
+                or relative.parts[0] in {"", ".", ".."}
+                or ".." in relative.parts
+                or raw_path in expected_paths
+            ):
+                raise ValueError("checksum manifest contains an unsafe or duplicate path")
+            expected_paths.add(raw_path)
+            path = root / Path(*relative.parts)
+            if not path.is_file():
+                findings.append(f"declared package file is missing: {raw_path}")
+                continue
+            unsafe = _safe_package_file(root, path)
+            if unsafe is not None:
+                findings.append(unsafe)
+                continue
+            findings.extend(_content_findings(root, path))
+            record = _file_record(root, path)
+            records.append(record)
+            if record.sha256 != raw_sha256 or record.size != raw_size:
+                findings.append(f"declared package file checksum changed: {raw_path}")
+        manifest = _load_json(root / ".codex-plugin/plugin.json")
+        if manifest.get("name") != name or manifest.get("version") != version:
+            findings.append("plugin manifest identity does not match checksum manifest")
+    except (OSError, ValueError, json.JSONDecodeError, TypeError) as exc:
+        findings.append(f"package checksum manifest is missing or invalid: {type(exc).__name__}")
+
+    actual_files = set()
+    for path in root.rglob("*"):
+        if not path.is_file() or path.name == PACKAGE_CHECKSUMS:
+            continue
+        actual_relative = path.relative_to(root)
+        if "__pycache__" in actual_relative.parts and path.suffix == ".pyc":
+            continue
+        actual_files.add(actual_relative.as_posix())
+    if actual_files != expected_paths:
+        findings.append("package files do not match the declared checksum file set")
+    records.sort(key=lambda item: item.path)
+    calculated_digest = _package_digest(records) if records else None
+    if calculated_digest != declared_digest:
+        findings.append("package digest does not match the checksum manifest")
+    return PackageReport(
+        ok=not findings,
+        plugin_name=name,
+        plugin_version=version,
+        package_digest=calculated_digest,
+        files=tuple(records),
+        findings=tuple(sorted(set(findings))),
+    )
+
+
+def _write_plugin_archive(
+    root: Path,
+    target: Path,
+    *,
+    declared_paths: tuple[str, ...] | None = None,
+) -> Path:
     with tempfile.NamedTemporaryFile(
         prefix=".qa-auto-archive-", suffix=".zip", dir=target.parent, delete=False
     ) as temp:
         temporary_path = Path(temp.name)
     try:
         with zipfile.ZipFile(temporary_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for path in sorted(
-                (item for item in root.rglob("*") if item.is_file()),
-                key=lambda item: item.relative_to(root).as_posix(),
-            ):
+            paths = (
+                [root / path for path in declared_paths]
+                if declared_paths is not None
+                else [item for item in root.rglob("*") if item.is_file()]
+            )
+            for path in sorted(paths, key=lambda item: item.relative_to(root).as_posix()):
                 archive_path = f"{root.name}/{path.relative_to(root).as_posix()}"
                 info = zipfile.ZipInfo(archive_path, date_time=(1980, 1, 1, 0, 0, 0))
                 info.compress_type = zipfile.ZIP_DEFLATED
@@ -345,7 +446,39 @@ def build_plugin_archive(staged_root: Path, destination: Path) -> Path:
     return target
 
 
-def restore_plugin_archive(archive_path: Path, destination: Path) -> PackageReport:
+def build_plugin_archive(staged_root: Path, destination: Path) -> Path:
+    report = verify_staged_plugin(staged_root)
+    if not report.ok:
+        raise ValueError("staged plugin verification failed")
+    target = destination.expanduser().resolve()
+    if target.exists():
+        raise FileExistsError(f"archive destination already exists: {target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    root = staged_root.expanduser().resolve()
+    return _write_plugin_archive(root, target)
+
+
+def build_plugin_recovery_archive(staged_root: Path, destination: Path) -> Path:
+    report = verify_declared_plugin(staged_root)
+    if not report.ok:
+        raise ValueError("declared plugin recovery verification failed")
+    target = destination.expanduser().resolve()
+    if target.exists():
+        raise FileExistsError(f"archive destination already exists: {target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    root = staged_root.expanduser().resolve()
+    declared_paths = (*(item.path for item in report.files), PACKAGE_CHECKSUMS)
+    return _write_plugin_archive(root, target, declared_paths=declared_paths)
+
+
+PackageVerifier = Callable[[Path], PackageReport]
+
+
+def _restore_plugin_archive(
+    archive_path: Path,
+    destination: Path,
+    verifier: PackageVerifier,
+) -> PackageReport:
     archive_file = archive_path.expanduser().resolve()
     target = destination.expanduser().resolve()
     if target.exists():
@@ -376,13 +509,29 @@ def restore_plugin_archive(archive_path: Path, destination: Path) -> PackageRepo
                 output.parent.mkdir(parents=True, exist_ok=True)
                 output.write_bytes(archive.read(info))
                 output.chmod(0o644)
-        report = verify_staged_plugin(restored)
+        report = verifier(restored)
         if not report.ok:
             raise ValueError("restored plugin verification failed")
         os.replace(restored, target)
-    return verify_staged_plugin(target)
+    return verifier(target)
+
+
+def restore_plugin_archive(archive_path: Path, destination: Path) -> PackageReport:
+    return _restore_plugin_archive(archive_path, destination, verify_staged_plugin)
+
+
+def restore_plugin_recovery_archive(
+    archive_path: Path,
+    destination: Path,
+) -> PackageReport:
+    return _restore_plugin_archive(archive_path, destination, verify_declared_plugin)
 
 
 def verify_plugin_archive(archive_path: Path) -> PackageReport:
     with tempfile.TemporaryDirectory(prefix="qa-auto-verify-") as temp:
         return restore_plugin_archive(archive_path, Path(temp) / "qa-auto")
+
+
+def verify_plugin_recovery_archive(archive_path: Path) -> PackageReport:
+    with tempfile.TemporaryDirectory(prefix="qa-auto-recovery-verify-") as temp:
+        return restore_plugin_recovery_archive(archive_path, Path(temp) / "qa-auto")

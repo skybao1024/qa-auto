@@ -1,4 +1,4 @@
 interface:
   display_name: "Submit PingCode Bugs"
-  short_description: "Submit confirmed test failures as PingCode Bugs"
-  default_prompt: "Use $submit-pingcode-bugs to discover the PUL Bug schema, preview every failed test, and submit the confirmed Bugs."
+  short_description: "Preview new or existing Bug evidence and approve"
+  default_prompt: "Use $submit-pingcode-bugs to preview the exact failed/error new-Bug or existing-Bug evidence batch, then ask once before sending it to PingCode."

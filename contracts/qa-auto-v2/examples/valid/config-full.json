@@ -63,6 +63,23 @@
       "severity": "field-severity",
       "browser": "field-browser"
     },
+    "bug_defaults": {
+      "priority_by_case": {
+        "P0": "最高",
+        "P1": "较高",
+        "P2": "普通",
+        "P3": "较低"
+      },
+      "severity_by_case": {
+        "P0": "致命",
+        "P1": "严重",
+        "P2": "一般",
+        "P3": "轻微"
+      },
+      "reappear_probability": "必现",
+      "assignee_id": "a0417f68e846aae315c85d24643678a9",
+      "parent_id": "5edca112b06305c524cad2fa"
+    },
     "live_testhub_sync": false,
     "bug_status_publication": false,
     "attachment_upload": false

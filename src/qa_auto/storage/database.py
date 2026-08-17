@@ -106,22 +106,41 @@ CREATE TABLE IF NOT EXISTS defect_drafts (
 
 
 class Database:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, read_only: bool = False) -> None:
         self.path = path
+        self.read_only = read_only
+
+    def _read_only_connection(self) -> sqlite3.Connection:
+        if self.path.exists():
+            connection = sqlite3.connect(
+                f"{self.path.resolve().as_uri()}?mode=ro",
+                uri=True,
+            )
+        else:
+            connection = sqlite3.connect(":memory:")
+            connection.executescript(SCHEMA)
+        connection.execute("PRAGMA query_only = ON")
+        return connection
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(self.path)
+        if self.read_only:
+            connection = self._read_only_connection()
+        else:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            connection = sqlite3.connect(self.path)
         connection.row_factory = sqlite3.Row
         try:
             connection.execute("PRAGMA foreign_keys = ON")
             yield connection
-            connection.commit()
+            if not self.read_only:
+                connection.commit()
         finally:
             connection.close()
 
     def initialize(self) -> None:
+        if self.read_only:
+            raise ValueError("read-only database handles cannot initialize local state")
         with self.connect() as connection:
             connection.executescript(SCHEMA)
             columns = {

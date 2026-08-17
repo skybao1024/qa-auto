@@ -28,7 +28,7 @@
       }
     },
     "safety": {
-      "allow_mutating": false,
+      "allow_mutating": true,
       "destructive_policy": "deny",
       "require_exact_scope_for": ["mutating", "destructive", "external_write"]
     }

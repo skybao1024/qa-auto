@@ -141,6 +141,21 @@ PingCode 密钥和访问令牌只保存在操作系统 Keychain，不会写入�
 | 测试范围 | smoke、login、checkout |
 | 允许什么操作 | 只预览、允许本地执行、允许提交 PingCode |
 
+### Codex App 中提供的能力
+
+普通测试人员可以直接使用自然语言描述目标，不需要记住命令名。下面的列表主要用于确认插件是否安装完整：
+
+| Codex 能力 | 用途 |
+| --- | --- |
+| `QA Auto: Setup QA Auto` | 检查并初始化当前业务项目，配置 Web 测试目标和 PingCode 连接 |
+| `QA Auto: Generate Test Cases` | 根据当前项目中的需求文档生成、更新和评审本地测试用例 |
+| `QA Auto: Run Automation` | 在 Codex App 可见浏览器中运行已批准的 Web 测试并生成本地报告 |
+| `QA Auto: Run Automation + Submit Bugs` | 一次完成自动化测试、失败证据收集、Bug 预览和确认后的 PingCode 提交 |
+| `QA Auto: Submit PingCode Bugs` | 将已有测试报告中的失败结果准备并提交为 PingCode Bug |
+| `QA Auto: Regress PingCode Defect` | 对测试人员指定的 PingCode Bug 执行本地回归测试 |
+
+如果安装后缺少其中任何一项，请先新建 Codex 任务。如果新任务中仍然缺少，说明安装的 QA Auto 插件版本不完整，需要联系插件维护者更新，普通测试人员不需要自行修改 Skills 或 MCP 配置。
+
 ## 生成测试用例
 
 ### 根据本地需求生成
@@ -261,6 +276,22 @@ Codex 可以解释结果，但不会修改 Pytest、Playwright 或 JUnit 返回�
 ```
 
 取消只终止当前项目的本地测试进程，不会修改 PingCode。
+
+## 一次运行自动化并提交 Bug
+
+需要在一次任务中完成测试、查看失败证据并提交 Bug 时，可以输入：
+
+```text
+请使用 QA Auto 在 local 环境运行当前项目中已批准的 Web 测试用例。
+运行结束后，把 failed 和 error 结果准备为 PingCode Bug。
+
+请保留完整本地报告和失败截图；
+在真正写入 PingCode 前，展示完整 Bug 批次、目标项目、去重结果和截图数量，等我确认后再提交。
+```
+
+Codex 会先在当前业务项目中运行测试并生成报告。测试执行期间不需要逐步确认；需要登录或人工操作时，可以直接接管 Codex App 中的可见浏览器。
+
+只有在完整的 PingCode Bug 和截图批次已经准备好后，Codex 才会请求一次明确确认。确认之前不会把测试地址、用例内容、输入数据或失败截图发送到 PingCode。
 
 ## 提交 PingCode Bug
 

@@ -14,7 +14,7 @@
   "disabled_capabilities": [
     "pingcode_testhub_apply",
     "pingcode_bug_status_publication",
-    "pingcode_evidence_attachment_upload"
+    "pingcode_arbitrary_attachment_upload"
   ],
   "tools": [
     {
@@ -187,6 +187,32 @@
       "errors": ["VALIDATION_FAILED", "VERSION_UNSUPPORTED", "ACTION_FORBIDDEN", "ORIGIN_DENIED"]
     },
     {
+      "name": "preview_web_automation_generation",
+      "group": "web",
+      "stability": "target_v2_contract",
+      "implementation_phase": 4,
+      "effect": "read",
+      "confirmation": "none",
+      "preview_partner": null,
+      "scope_digest_required": false,
+      "input": {"responsibility": "Validate exact qa-auto.web/v1 proposals for approved cases without writing assets or starting a browser.", "required_fields": ["workspace_root", "environment", "proposals"], "optional_fields": []},
+      "output": {"responsibility": "Return reviewable case/action summaries, stable conflicts and exact generation scope.", "stable_fields": ["preview_id", "scope_digest", "environment", "cases", "conflicts", "ready", "browser_execution", "local_write"]},
+      "errors": ["VALIDATION_FAILED", "ENVIRONMENT_NOT_FOUND", "CASE_INDEX_UNAVAILABLE", "AUTOMATION_CONFLICT"]
+    },
+    {
+      "name": "apply_web_automation_generation",
+      "group": "web",
+      "stability": "target_v2_contract",
+      "implementation_phase": 4,
+      "effect": "local_write",
+      "confirmation": "exact_scope",
+      "preview_partner": "preview_web_automation_generation",
+      "scope_digest_required": true,
+      "input": {"responsibility": "Persist only unchanged confirmed Web v1 proposals and link their approved cases without overwriting existing automation.", "required_fields": ["workspace_root", "preview_id", "scope_digest", "confirmed"], "optional_fields": []},
+      "output": {"responsibility": "Return operation identity, environment and linked case IDs while keeping generated paths internal.", "stable_fields": ["operation_id", "scope_digest", "environment", "linked", "generated_count", "browser_execution"]},
+      "errors": ["AUTHORIZATION_REQUIRED", "SCOPE_MISMATCH", "AUTOMATION_CONFLICT", "LOCAL_WRITE_FAILED"]
+    },
+    {
       "name": "discover_runnable_cases",
       "group": "web",
       "stability": "target_v2_contract",
@@ -208,8 +234,8 @@
       "confirmation": "none",
       "preview_partner": null,
       "scope_digest_required": false,
-      "input": {"responsibility": "Build an immutable run plan from exact approved cases, environment, Origins and risks.", "required_fields": ["workspace_root", "environment"], "optional_fields": ["tags", "priorities", "case_ids"]},
-      "output": {"responsibility": "Return plan, risk aggregation, allowed Origins, preview ID and scope digest.", "stable_fields": ["preview_id", "scope_digest", "case_ids", "environment", "origins", "risk"]},
+      "input": {"responsibility": "Build an immutable run plan from exact approved cases, environment, Origins, risks and one selected execution surface; the tester-facing default is the visible Codex in-app Browser.", "required_fields": ["workspace_root", "environment"], "optional_fields": ["tags", "priorities", "case_ids", "execution_surface"]},
+      "output": {"responsibility": "Return plan, risk aggregation, execution surface, allowed Origins, preview ID and scope digest.", "stable_fields": ["preview_id", "scope_digest", "case_ids", "environment", "origins", "risk", "execution_surface"]},
       "errors": ["VALIDATION_FAILED", "NO_RUNNABLE_CASES", "ORIGIN_DENIED", "RISK_DENIED"]
     },
     {
@@ -221,9 +247,9 @@
       "confirmation": "exact_scope",
       "preview_partner": "preview_web_run",
       "scope_digest_required": true,
-      "input": {"responsibility": "Execute the exact unchanged Web plan in isolated Chromium under bounded authorization.", "required_fields": ["workspace_root", "preview_id", "scope_digest", "confirmed"], "optional_fields": ["authorization_expires_at"]},
+      "input": {"responsibility": "Record strict ordered observations and direct bounded failure screenshot envelopes from the exact unchanged visible Codex Browser run, or execute the explicitly selected unattended managed Chromium plan, under bounded authorization.", "required_fields": ["workspace_root", "preview_id", "scope_digest", "confirmed"], "optional_fields": ["authorization_expires_at", "execution_surface", "observed_outcome"]},
       "output": {"responsibility": "Return run identity, lifecycle state and local report location without rewriting raw truth.", "stable_fields": ["operation_id", "run_id", "scope_digest", "status", "run_dir"]},
-      "errors": ["AUTHORIZATION_REQUIRED", "SCOPE_MISMATCH", "ORIGIN_DENIED", "RISK_DENIED", "BROWSER_UNAVAILABLE", "RUN_IN_PROGRESS"]
+      "errors": ["AUTHORIZATION_REQUIRED", "SCOPE_MISMATCH", "ORIGIN_DENIED", "RISK_DENIED", "BROWSER_UNAVAILABLE", "RUN_IN_PROGRESS", "VALIDATION_FAILED", "REPORT_INCOMPLETE"]
     },
     {
       "name": "get_web_run",
@@ -338,8 +364,8 @@
       "confirmation": "none",
       "preview_partner": null,
       "scope_digest_required": false,
-      "input": {"responsibility": "Discover the configured project's Bug type, initial states and required fields.", "required_fields": ["workspace_root"], "optional_fields": ["refresh"]},
-      "output": {"responsibility": "Return untrusted remote labels plus stable IDs and contract confidence.", "stable_fields": ["project_id", "bug_type", "initial_states", "required_fields", "confidence"]},
+      "input": {"responsibility": "Discover the configured project's Bug type, initial states, priorities, properties, options and required fields.", "required_fields": ["workspace_root"], "optional_fields": ["refresh"]},
+      "output": {"responsibility": "Return bounded redacted untrusted labels plus stable IDs and contract confidence for exact field resolution.", "stable_fields": ["project_id", "bug_type", "initial_states", "required_fields", "priorities", "properties", "confidence"]},
       "errors": ["AUTH_REQUIRED", "PERMISSION_DENIED", "BUG_SCHEMA_AMBIGUOUS", "REMOTE_ERROR"]
     },
     {
@@ -351,8 +377,8 @@
       "confirmation": "none",
       "preview_partner": null,
       "scope_digest_required": false,
-      "input": {"responsibility": "Find local mappings and remote candidate Bugs for independent failure fingerprints.", "required_fields": ["workspace_root", "run_id"], "optional_fields": ["window_days"]},
-      "output": {"responsibility": "Return explained create, enrich or skip candidates without writing.", "stable_fields": ["run_id", "failure_groups", "candidates", "recommendations"]},
+      "input": {"responsibility": "Find local mappings and remote candidate Bugs for independent failure fingerprints, and read a uniquely matched Bug when current evidence may need an update.", "required_fields": ["workspace_root", "run_id"], "optional_fields": ["window_days"]},
+      "output": {"responsibility": "Return explained create, update-existing, unchanged, ambiguous or skip candidates without writing or exposing existing descriptions.", "stable_fields": ["run_id", "failure_groups", "candidates", "recommendations"]},
       "errors": ["RUN_NOT_FOUND", "AUTH_REQUIRED", "PERMISSION_DENIED", "REMOTE_ERROR"]
     },
     {
@@ -364,8 +390,8 @@
       "confirmation": "none",
       "preview_partner": null,
       "scope_digest_required": false,
-      "input": {"responsibility": "Build redacted Bug create requests after dynamic schema and duplicate checks.", "required_fields": ["workspace_root", "run_id"], "optional_fields": ["state_id", "decisions"]},
-      "output": {"responsibility": "Return exact per-Bug requests, local evidence references, preview ID and scope digest.", "stable_fields": ["preview_id", "scope_digest", "project_id", "creates", "skips", "evidence_refs"]},
+      "input": {"responsibility": "Build redacted Bug create requests and exact existing-Bug evidence-update scopes after dynamic schema and duplicate checks.", "required_fields": ["workspace_root", "run_id"], "optional_fields": ["state_id", "decisions"]},
+      "output": {"responsibility": "Return exact complete create/update scopes, resolved/unresolved field diagnostics, bounded PNG screenshot metadata, local evidence references, preview ID, scope digest, and one informed third-party disclosure request.", "stable_fields": ["preview_id", "scope_digest", "project_id", "creates", "updates", "skips", "evidence_refs", "authorization_request"]},
       "errors": ["RUN_NOT_FOUND", "BUG_SCHEMA_AMBIGUOUS", "VALIDATION_FAILED", "SECRET_REDACTION_FAILED"]
     },
     {
@@ -377,8 +403,8 @@
       "confirmation": "exact_scope",
       "preview_partner": "preview_pingcode_bug_submission",
       "scope_digest_required": true,
-      "input": {"responsibility": "Create only non-duplicate Bugs bound to the unchanged preview and configured project.", "required_fields": ["workspace_root", "preview_id", "scope_digest", "confirmed"], "optional_fields": []},
-      "output": {"responsibility": "Return operation identity, per-request remote IDs and recoverable uncertain outcomes.", "stable_fields": ["operation_id", "scope_digest", "created", "skipped", "recovery_required"]},
+      "input": {"responsibility": "Create new Bugs and update uniquely matched existing Bugs with only their exact bounded PNG failure screenshots; preserve existing manual content, replace only QA Auto's managed preview, embed successful attachments as PingCode rich-text HTML, and read back the exact description, all bound to the unchanged preview and configured project.", "required_fields": ["workspace_root", "preview_id", "scope_digest", "confirmed"], "optional_fields": []},
+      "output": {"responsibility": "Return operation identity, created and updated Bugs, attachment IDs, verified embedded/partial-inline/attachment-only description state, exact write counts, unchanged skips, and recoverable uncertain outcomes without exposing Base64 description data, signed attachment URLs, or image tokens.", "stable_fields": ["operation_id", "scope_digest", "created", "updated", "skipped", "recovery_required", "bug_writes", "existing_bug_updates", "attachment_writes", "description_writes", "pingcode_writes"]},
       "errors": ["AUTHORIZATION_REQUIRED", "SCOPE_MISMATCH", "PERMISSION_DENIED", "REMOTE_CONFLICT", "RECOVERY_REQUIRED"]
     },
     {

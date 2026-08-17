@@ -1,0 +1,4 @@
+interface:
+  display_name: "Run Automation + Submit Bugs"
+  short_description: "Run tests, preview new or existing Bugs, and approve"
+  default_prompt: "Use $run-and-submit-bugs to run approved tests, preview the exact PingCode new-Bug or existing-Bug evidence batch, and ask once before sending it."

@@ -12,8 +12,11 @@ license = { text = "Proprietary" }
 authors = [{ name = "QA Auto Team" }]
 dependencies = [
   "httpx>=0.28,<1",
+  "jsonschema>=4.26,<5",
   "keyring>=25,<26",
   "mcp>=1.13,<2",
+  "Pillow>=12.3,<13",
+  "playwright>=1.61,<1.62",
   "pydantic>=2.11,<3",
   "pydantic-settings>=2.10,<3",
   "PyYAML>=6.0,<7",
@@ -27,6 +30,7 @@ dev = [
   "pytest-cov>=6.2,<7",
   "respx>=0.22,<1",
   "ruff>=0.12,<1",
+  "types-jsonschema>=4.25,<5",
   "types-PyYAML>=6.0,<7",
 ]
 

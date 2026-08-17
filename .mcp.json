@@ -1,13 +1,12 @@
 {
   "mcpServers": {
     "qa-auto": {
-      "command": "uv",
-      "args": [
-        "run",
-        "--project",
-        ".",
-        "qa-auto-mcp"
-      ]
+      "command": "qa-auto-mcp",
+      "args": [],
+      "env": {
+        "PLAYWRIGHT_BROWSERS_PATH": "0",
+        "PYTHONDONTWRITEBYTECODE": "1"
+      }
     }
   }
 }

@@ -1,4 +1,4 @@
 interface:
   display_name: "Run Automation"
-  short_description: "Plan and run confirmed local test automation"
-  default_prompt: "Use $run-automation to preview and run an exact confirmed local test scope."
+  short_description: "Run approved tests and keep results local"
+  default_prompt: "Use $run-automation to run approved tests visibly, capture truthful failure evidence, and generate the local report without writing PingCode."

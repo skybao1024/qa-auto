@@ -1,4 +1,4 @@
 interface:
   display_name: "Generate Test Cases"
-  short_description: "Create traceable QA cases and safe sync previews"
-  default_prompt: "Use $generate-test-cases to draft traceable test cases and stop at a safe sync preview."
+  short_description: "Generate reviewable cases from local requirements"
+  default_prompt: "Use $generate-test-cases to turn a local requirement document in this project into reviewable test cases."

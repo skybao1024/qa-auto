@@ -322,6 +322,44 @@
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
           }
         },
+        "bug_defaults": {
+          "type": "object",
+          "description": "Optional human-readable Bug field defaults. Labels are resolved only by an exact unique match in the live PingCode schema; IDs are never guessed.",
+          "additionalProperties": false,
+          "properties": {
+            "priority_by_case": {
+              "type": "object",
+              "propertyNames": {"enum": ["P0", "P1", "P2", "P3"]},
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              }
+            },
+            "severity_by_case": {
+              "type": "object",
+              "propertyNames": {"enum": ["P0", "P1", "P2", "P3"]},
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              }
+            },
+            "reappear_probability": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "assignee_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            },
+            "parent_id": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        },
         "live_testhub_sync": {
           "const": false
         },
@@ -329,6 +367,7 @@
           "const": false
         },
         "attachment_upload": {
+          "description": "Arbitrary PingCode attachments remain disabled. Exact bounded PNG failure screenshots are intrinsic evidence of create_pingcode_bugs_from_run and do not enable general attachment upload.",
           "const": false
         }
       }

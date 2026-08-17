@@ -1,7 +1,7 @@
 {
   "name": "qa-auto",
-  "version": "0.1.0+codex.20260815041811",
-  "description": "Generate reviewable tests, run approved local automation, and prepare auditable PingCode workflows.",
+  "version": "0.1.0+codex.20260817072314",
+  "description": "Generate reviewable test cases, run approved tests visibly, and submit complete PingCode Bugs with failure screenshots.",
   "author": {
     "name": "QA Auto Team"
   },
@@ -17,19 +17,19 @@
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "QA Auto",
-    "shortDescription": "Generate, run, and trace local tests with PingCode.",
-    "longDescription": "QA Auto guides reviewable test generation, confirmed local Pytest, Playwright, or JUnit runs, API-discovered PingCode Bug submission, and exact-profile Bug regressions. Its local MCP server uses a Keychain-protected enterprise connection; PingCode's API credential enforces authorization while exact previews, PUL scope, redaction, and idempotency protect each write.",
+    "shortDescription": "Run visible QA and submit complete PingCode Bugs.",
+    "longDescription": "QA Auto turns local requirement documents in the current project into reviewable test cases, runs approved Web tests visibly in the Codex App Browser by default with live progress and tester takeover, and reports truthful per-case outcomes. Its combined workflow prepares complete deduplicated PingCode Bugs with exact failure screenshots and requests one informed exact-batch approval before sending sensitive evidence; its test-only workflow never writes PingCode. Explicit unattended runs use managed Chromium. PingCode is used only for defect submission and regression. Internal setup files, protocol identifiers, and exact-scope safeguards stay behind the workflow unless technical diagnostics are requested.",
     "developerName": "QA Auto Team",
     "category": "Developer Tools",
     "capabilities": [
       "Read",
-      "Write"
+      "Write",
+      "Interactive"
     ],
     "defaultPrompt": [
-      "Check this project and prepare QA Auto safely.",
-      "Preview test cases for this PingCode work item.",
-      "Submit every failed test in this run as a confirmed PingCode Bug.",
-      "Show the regression scope for a PingCode Bug."
+      "Generate reviewable test cases from a local requirement document in this project.",
+      "Run approved tests, preview the exact PingCode Bug and screenshot batch, then ask once before sending sensitive evidence.",
+      "Regress this PingCode Bug and report the outcome."
     ],
     "brandColor": "#2563EB"
   }

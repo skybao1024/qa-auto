@@ -9,7 +9,7 @@ frameworks:
   command: npx playwright test --reporter=junit
   timeout_seconds: 900
 pingcode:
-  project_id: 6a7f1ab8254386217e598393
+  project_id: replace-with-your-project-id
 cases:
   directory: qa-cases
 regression:

@@ -24,7 +24,7 @@ from qa_auto.pingcode.errors import PingCodeError
 from qa_auto.reporting import ReportWriter
 from qa_auto.storage.database import Database
 
-PROJECT_ID = "6a7f1ab8254386217e598393"
+PROJECT_ID = "example-project-id"
 BUG_TYPE_ID = "b" * 24
 STATE_ID = "c" * 24
 

@@ -10,6 +10,7 @@ htmlcov/
 .env.*
 !.env.example
 qa-auto.local.json
+qa-auto.yaml
 spikes/pingcode.live.json
 .qa-auto/
 dist/

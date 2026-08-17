@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:qa-auto:v2:case",
+  "title": "QA Auto test case v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "version",
+    "case_id",
+    "title",
+    "objective",
+    "status",
+    "priority",
+    "tags",
+    "source_refs",
+    "preconditions",
+    "data_requirements",
+    "steps",
+    "expected_result",
+    "risk",
+    "metadata"
+  ],
+  "properties": {
+    "schema": {
+      "const": "qa-auto.case/v2"
+    },
+    "version": {
+      "const": 2
+    },
+    "case_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$"
+    },
+    "title": {
+      "$ref": "#/$defs/nonEmptyText"
+    },
+    "objective": {
+      "$ref": "#/$defs/nonEmptyText"
+    },
+    "status": {
+      "enum": ["draft", "approved", "deprecated"]
+    },
+    "priority": {
+      "enum": ["P0", "P1", "P2", "P3"]
+    },
+    "tags": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+      }
+    },
+    "source_refs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/$defs/sourceRef"
+      }
+    },
+    "preconditions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/nonEmptyText"
+      }
+    },
+    "data_requirements": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/nonEmptyText"
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/$defs/caseStep"
+      }
+    },
+    "expected_result": {
+      "$ref": "#/$defs/nonEmptyText"
+    },
+    "risk": {
+      "enum": ["readonly", "mutating", "destructive"]
+    },
+    "automation_ref": {
+      "type": "string",
+      "pattern": "^qa-tests/automation/(?!.*\\.\\.(?:/|$))[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*\\.(?:json|ya?ml)$"
+    },
+    "metadata": {
+      "$ref": "#/$defs/metadata"
+    }
+  },
+  "$defs": {
+    "nonEmptyText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8000,
+      "pattern": "\\S"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "safeRelativePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\)[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$"
+    },
+    "sourceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "reference", "snapshot_ref", "fingerprint_sha256"],
+      "properties": {
+        "type": {
+          "enum": ["local_document", "pingcode_work_item"]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "\\S"
+        },
+        "reference": {
+          "$ref": "#/$defs/nonEmptyText"
+        },
+        "snapshot_ref": {
+          "allOf": [
+            {"$ref": "#/$defs/safeRelativePath"},
+            {"pattern": "^qa-tests/sources/"}
+          ]
+        },
+        "fingerprint_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "caseStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["step_id", "action", "expected_result"],
+      "properties": {
+        "step_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "action": {
+          "$ref": "#/$defs/nonEmptyText"
+        },
+        "expected_result": {
+          "$ref": "#/$defs/nonEmptyText"
+        }
+      }
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "created_at",
+        "updated_at",
+        "generator_version",
+        "content_fingerprint_sha256"
+      ],
+      "properties": {
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "generator_version": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$"
+        },
+        "content_fingerprint_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    }
+  }
+}

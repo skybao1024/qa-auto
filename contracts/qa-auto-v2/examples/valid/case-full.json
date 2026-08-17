@@ -1,0 +1,49 @@
+{
+  "schema": "qa-auto.case/v2",
+  "version": 2,
+  "case_id": "CASE-checkout-001",
+  "title": "购物车商品可以提交订单",
+  "objective": "验证测试账号能够从购物车创建一笔测试订单。",
+  "status": "approved",
+  "priority": "P0",
+  "tags": ["smoke", "checkout"],
+  "source_refs": [
+    {
+      "type": "local_document",
+      "id": "requirements/checkout.md",
+      "reference": "§3 提交订单",
+      "snapshot_ref": "qa-tests/sources/checkout-requirement.md",
+      "fingerprint_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+      "type": "pingcode_work_item",
+      "id": "EXAMPLE-42",
+      "reference": "验收标准 2",
+      "snapshot_ref": "qa-tests/sources/example-42.json",
+      "fingerprint_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    }
+  ],
+  "preconditions": ["测试账号已登录。", "购物车中存在一件可售测试商品。"],
+  "data_requirements": ["使用环境对应的测试收货地址。"],
+  "steps": [
+    {
+      "step_id": "review-cart",
+      "action": "打开购物车并核对商品数量。",
+      "expected_result": "商品名称、数量和总价正确。"
+    },
+    {
+      "step_id": "submit-order",
+      "action": "选择测试地址并提交订单。",
+      "expected_result": "出现包含订单编号的成功页面。"
+    }
+  ],
+  "expected_result": "创建一笔可追溯的测试订单，页面显示成功状态。",
+  "risk": "mutating",
+  "automation_ref": "qa-tests/automation/checkout-submit.web.json",
+  "metadata": {
+    "created_at": "2026-08-15T00:00:00Z",
+    "updated_at": "2026-08-15T00:30:00Z",
+    "generator_version": "2.0.0-contract",
+    "content_fingerprint_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  }
+}

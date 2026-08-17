@@ -1,0 +1,1 @@
+{"schema":"qa-auto.web/v1","version":1,"automation_id":"WEB-invalid-shell","case_id":"CASE-invalid-shell","environment":"local","steps":[{"step_id":"step-1","action":"shell","command":"example-command","timeout_ms":1000,"failure_evidence":{"screenshot":true}}]}

@@ -1,0 +1,77 @@
+{
+  "version": 2,
+  "workspace": {
+    "public_root": "qa-tests",
+    "sources_dir": "qa-tests/sources",
+    "cases_dir": "qa-tests/cases",
+    "automation_dir": "qa-tests/automation",
+    "runs_dir": "qa-tests/runs",
+    "handoffs_dir": "qa-tests/handoffs",
+    "state_root": ".qa-auto",
+    "state_db": ".qa-auto/state.db"
+  },
+  "web": {
+    "environments": {
+      "local": {
+        "base_url": "http://localhost:4173/app",
+        "allowed_origins": ["http://localhost:4173"],
+        "auth_state_alias": "local-tester-session"
+      },
+      "staging": {
+        "base_url": "https://staging.example.test:443",
+        "allowed_origins": [
+          "https://staging.example.test:443",
+          "https://identity.example.test:443"
+        ],
+        "auth_state_alias": "staging-tester-session"
+      }
+    },
+    "browser": {
+      "engine": "chromium",
+      "headless": false,
+      "default_timeout_ms": 15000,
+      "evidence": {
+        "screenshot_on_failure": true,
+        "trace": "on_failure",
+        "video": "on_failure"
+      }
+    },
+    "safety": {
+      "allow_mutating": true,
+      "destructive_policy": "explicit",
+      "require_exact_scope_for": ["mutating", "destructive", "external_write"]
+    }
+  },
+  "cases": {
+    "directory": "qa-tests/cases",
+    "default_states": ["approved"],
+    "default_tags": ["smoke", "checkout"],
+    "priorities": ["P0", "P1"]
+  },
+  "reporting": {
+    "runs_dir": "qa-tests/runs",
+    "formats": ["html", "json", "junit"],
+    "evidence_dir": "evidence",
+    "retention_days": 90
+  },
+  "pingcode": {
+    "base_url": "https://open.pingcode.com",
+    "project_id": "example-project",
+    "requirement_work_item_type_id": "feature-type",
+    "bug_work_item_type_id": "bug-type",
+    "field_mappings": {
+      "severity": "field-severity",
+      "browser": "field-browser"
+    },
+    "live_testhub_sync": false,
+    "bug_status_publication": false,
+    "attachment_upload": false
+  },
+  "secrets": {
+    "pingcode_credential_alias": "example-team-app",
+    "browser_auth_aliases": {
+      "local": "local-web-user",
+      "staging": "staging-web-user"
+    }
+  }
+}

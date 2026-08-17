@@ -1,0 +1,439 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:qa-auto:v2:web-v1",
+  "title": "QA Auto declarative Web automation v1",
+  "description": "Closed action vocabulary compiled to internal Playwright calls; no executable code is accepted.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "automation_id", "case_id", "environment", "steps"],
+  "properties": {
+    "schema": {
+      "const": "qa-auto.web/v1"
+    },
+    "version": {
+      "const": 1
+    },
+    "automation_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$"
+    },
+    "case_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$"
+    },
+    "environment": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": {
+        "oneOf": [
+          {"$ref": "#/$defs/navigate"},
+          {"$ref": "#/$defs/click"},
+          {"$ref": "#/$defs/fill"},
+          {"$ref": "#/$defs/select"},
+          {"$ref": "#/$defs/check"},
+          {"$ref": "#/$defs/uncheck"},
+          {"$ref": "#/$defs/press"},
+          {"$ref": "#/$defs/waitFor"},
+          {"$ref": "#/$defs/expectVisible"},
+          {"$ref": "#/$defs/expectHidden"},
+          {"$ref": "#/$defs/expectText"},
+          {"$ref": "#/$defs/expectValue"},
+          {"$ref": "#/$defs/expectUrl"},
+          {"$ref": "#/$defs/screenshot"}
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "nonEmptyText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "pattern": "\\S"
+    },
+    "failureEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["screenshot"],
+      "properties": {
+        "screenshot": {
+          "const": true
+        },
+        "trace": {
+          "enum": ["inherit", "on_failure"]
+        }
+      }
+    },
+    "stepBase": {
+      "type": "object",
+      "required": ["step_id", "action", "timeout_ms", "failure_evidence"],
+      "properties": {
+        "step_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "action": {
+          "type": "string"
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 120000
+        },
+        "failure_evidence": {
+          "$ref": "#/$defs/failureEvidence"
+        }
+      }
+    },
+    "locator": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["strategy", "role", "name"],
+          "properties": {
+            "strategy": {"const": "role"},
+            "role": {
+              "enum": [
+                "button",
+                "checkbox",
+                "combobox",
+                "dialog",
+                "heading",
+                "link",
+                "listbox",
+                "menuitem",
+                "radio",
+                "row",
+                "tab",
+                "textbox"
+              ]
+            },
+            "name": {"$ref": "#/$defs/nonEmptyText"},
+            "exact": {"type": "boolean"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["strategy", "value"],
+          "properties": {
+            "strategy": {"const": "label"},
+            "value": {"$ref": "#/$defs/nonEmptyText"},
+            "exact": {"type": "boolean"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["strategy", "value"],
+          "properties": {
+            "strategy": {"const": "placeholder"},
+            "value": {"$ref": "#/$defs/nonEmptyText"},
+            "exact": {"type": "boolean"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["strategy", "value"],
+          "properties": {
+            "strategy": {"const": "test_id"},
+            "value": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["strategy", "value"],
+          "properties": {
+            "strategy": {"const": "css"},
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^(?!.*(?:javascript:|<script|\\bevaluate\\b|\\bimport\\s*\\())[^\\r\\n]+$"
+            }
+          }
+        }
+      ]
+    },
+    "valueSource": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["literal"],
+          "properties": {
+            "literal": {
+              "type": "string",
+              "maxLength": 4000
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["data_ref"],
+          "properties": {
+            "data_ref": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["credential_alias"],
+          "properties": {
+            "credential_alias": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            }
+          }
+        }
+      ]
+    },
+    "navigate": {
+      "allOf": [
+        {"$ref": "#/$defs/stepBase"},
+        {
+          "type": "object",
+          "required": ["path"],
+          "properties": {
+            "action": {"const": "navigate"},
+            "path": {
+              "type": "string",
+              "maxLength": 1024,
+              "pattern": "^/(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\s]*$"
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "click": {
+      "allOf": [
+        {"$ref": "#/$defs/stepBase"},
+        {
+          "type": "object",
+          "required": ["locator"],
+          "properties": {
+            "action": {"const": "click"},
+            "locator": {"$ref": "#/$defs/locator"}
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "fill": {
+      "allOf": [
+        {"$ref": "#/$defs/stepBase"},
+        {
+          "type": "object",
+          "required": ["locator", "value"],
+          "properties": {
+            "action": {"const": "fill"},
+            "locator": {"$ref": "#/$defs/locator"},
+            "value": {"$ref": "#/$defs/valueSource"}
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "select": {
+      "allOf": [
+        {"$ref": "#/$defs/stepBase"},
+        {
+          "type": "object",
+          "required": ["locator", "value"],
+          "properties": {
+            "action": {"const": "select"},
+            "locator": {"$ref": "#/$defs/locator"},
+            "value": {"$ref": "#/$defs/valueSource"}
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "check": {
+      "allOf": [
+        {"$ref": "#/$defs/stepBase"},
+        {
+          "type": "object",
+          "required": ["locator"],
+          "properties": {
+            "action": {"const": "check"},
+            "locator": {"$ref": "#/$defs/locator"}
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "uncheck": {
+      "allOf": [
+        {"$ref": "#/$defs/stepBase"},
+        {
+          "type": "object",
+          "required": ["locator"],
+          "properties": {
+            "action": {"const": "uncheck"},
+            "locator": {"$ref": "#/$defs/locator"}
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "press": {
+      "allOf": [
+        {"$ref": "#/$defs/stepBase"},
+        {
+          "type": "object",
+          "required": ["locator", "key"],
+          "properties": {
+            "action": {"const": "press"},
+            "locator": {"$ref": "#/$defs/locator"},
+            "key": {
+              "enum": [
+                "Enter",
+                "Escape",
+                "Tab",
+                "ArrowUp",
+                "ArrowDown",
+                "ArrowLeft",
+                "ArrowRight",
+                "Home",
+                "End",
+                "PageUp",
+                "PageDown",
+                "Space"
+              ]
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "waitFor": {
+      "allOf": [
+        {"$ref": "#/$defs/stepBase"},
+        {
+          "type": "object",
+          "required": ["locator", "state"],
+          "properties": {
+            "action": {"const": "wait_for"},
+            "locator": {"$ref": "#/$defs/locator"},
+            "state": {"enum": ["visible", "hidden", "attached", "detached"]}
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "expectVisible": {
+      "allOf": [
+        {"$ref": "#/$defs/stepBase"},
+        {
+          "type": "object",
+          "required": ["locator"],
+          "properties": {
+            "action": {"const": "expect_visible"},
+            "locator": {"$ref": "#/$defs/locator"}
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "expectHidden": {
+      "allOf": [
+        {"$ref": "#/$defs/stepBase"},
+        {
+          "type": "object",
+          "required": ["locator"],
+          "properties": {
+            "action": {"const": "expect_hidden"},
+            "locator": {"$ref": "#/$defs/locator"}
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "expectText": {
+      "allOf": [
+        {"$ref": "#/$defs/stepBase"},
+        {
+          "type": "object",
+          "required": ["locator", "text", "match"],
+          "properties": {
+            "action": {"const": "expect_text"},
+            "locator": {"$ref": "#/$defs/locator"},
+            "text": {"$ref": "#/$defs/nonEmptyText"},
+            "match": {"enum": ["exact", "contains"]}
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "expectValue": {
+      "allOf": [
+        {"$ref": "#/$defs/stepBase"},
+        {
+          "type": "object",
+          "required": ["locator", "value", "match"],
+          "properties": {
+            "action": {"const": "expect_value"},
+            "locator": {"$ref": "#/$defs/locator"},
+            "value": {"$ref": "#/$defs/valueSource"},
+            "match": {"enum": ["exact", "contains"]}
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "expectUrl": {
+      "allOf": [
+        {"$ref": "#/$defs/stepBase"},
+        {
+          "type": "object",
+          "required": ["path", "match"],
+          "properties": {
+            "action": {"const": "expect_url"},
+            "path": {
+              "type": "string",
+              "maxLength": 1024,
+              "pattern": "^/(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\s]*$"
+            },
+            "match": {"enum": ["exact", "prefix"]}
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "screenshot": {
+      "allOf": [
+        {"$ref": "#/$defs/stepBase"},
+        {
+          "type": "object",
+          "required": ["name", "full_page"],
+          "properties": {
+            "action": {"const": "screenshot"},
+            "name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\.png$"
+            },
+            "full_page": {"type": "boolean"}
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}

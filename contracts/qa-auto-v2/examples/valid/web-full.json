@@ -1,0 +1,125 @@
+{
+  "schema": "qa-auto.web/v1",
+  "version": 1,
+  "automation_id": "WEB-checkout-001",
+  "case_id": "CASE-checkout-001",
+  "environment": "staging",
+  "steps": [
+    {
+      "step_id": "open-cart",
+      "action": "navigate",
+      "path": "/cart",
+      "timeout_ms": 10000,
+      "failure_evidence": {"screenshot": true, "trace": "inherit"}
+    },
+    {
+      "step_id": "wait-cart",
+      "action": "wait_for",
+      "locator": {"strategy": "role", "role": "heading", "name": "购物车"},
+      "state": "visible",
+      "timeout_ms": 10000,
+      "failure_evidence": {"screenshot": true}
+    },
+    {
+      "step_id": "assert-cart",
+      "action": "expect_visible",
+      "locator": {"strategy": "test_id", "value": "cart-summary"},
+      "timeout_ms": 5000,
+      "failure_evidence": {"screenshot": true}
+    },
+    {
+      "step_id": "assert-empty-hidden",
+      "action": "expect_hidden",
+      "locator": {"strategy": "css", "value": "[data-state='empty']"},
+      "timeout_ms": 5000,
+      "failure_evidence": {"screenshot": true}
+    },
+    {
+      "step_id": "assert-total",
+      "action": "expect_text",
+      "locator": {"strategy": "test_id", "value": "cart-total"},
+      "text": "合计",
+      "match": "contains",
+      "timeout_ms": 5000,
+      "failure_evidence": {"screenshot": true}
+    },
+    {
+      "step_id": "open-checkout",
+      "action": "click",
+      "locator": {"strategy": "role", "role": "button", "name": "去结算"},
+      "timeout_ms": 5000,
+      "failure_evidence": {"screenshot": true}
+    },
+    {
+      "step_id": "fill-recipient",
+      "action": "fill",
+      "locator": {"strategy": "label", "value": "收货人"},
+      "value": {"data_ref": "recipient_name"},
+      "timeout_ms": 5000,
+      "failure_evidence": {"screenshot": true}
+    },
+    {
+      "step_id": "fill-password",
+      "action": "fill",
+      "locator": {"strategy": "label", "value": "确认密码"},
+      "value": {"credential_alias": "staging-web-user"},
+      "timeout_ms": 5000,
+      "failure_evidence": {"screenshot": true}
+    },
+    {
+      "step_id": "select-city",
+      "action": "select",
+      "locator": {"strategy": "label", "value": "城市"},
+      "value": {"literal": "示例市"},
+      "timeout_ms": 5000,
+      "failure_evidence": {"screenshot": true}
+    },
+    {
+      "step_id": "check-terms",
+      "action": "check",
+      "locator": {"strategy": "role", "role": "checkbox", "name": "使用测试数据"},
+      "timeout_ms": 5000,
+      "failure_evidence": {"screenshot": true}
+    },
+    {
+      "step_id": "uncheck-marketing",
+      "action": "uncheck",
+      "locator": {"strategy": "label", "value": "接收测试通知"},
+      "timeout_ms": 5000,
+      "failure_evidence": {"screenshot": true}
+    },
+    {
+      "step_id": "press-tab",
+      "action": "press",
+      "locator": {"strategy": "placeholder", "value": "订单备注"},
+      "key": "Tab",
+      "timeout_ms": 5000,
+      "failure_evidence": {"screenshot": true}
+    },
+    {
+      "step_id": "assert-recipient",
+      "action": "expect_value",
+      "locator": {"strategy": "label", "value": "收货人"},
+      "value": {"data_ref": "recipient_name"},
+      "match": "exact",
+      "timeout_ms": 5000,
+      "failure_evidence": {"screenshot": true}
+    },
+    {
+      "step_id": "assert-url",
+      "action": "expect_url",
+      "path": "/checkout",
+      "match": "prefix",
+      "timeout_ms": 5000,
+      "failure_evidence": {"screenshot": true}
+    },
+    {
+      "step_id": "capture-checkout",
+      "action": "screenshot",
+      "name": "checkout-ready.png",
+      "full_page": true,
+      "timeout_ms": 5000,
+      "failure_evidence": {"screenshot": true}
+    }
+  ]
+}

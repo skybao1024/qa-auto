@@ -1,0 +1,1 @@
+{"schema":"qa-auto.web/v1","version":1,"automation_id":"WEB-invalid-unknown","case_id":"CASE-invalid-unknown","environment":"local","steps":[{"step_id":"step-1","action":"teleport","target":"somewhere","timeout_ms":1000,"failure_evidence":{"screenshot":true}}]}

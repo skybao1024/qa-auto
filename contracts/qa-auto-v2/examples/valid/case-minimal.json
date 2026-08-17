@@ -1,0 +1,36 @@
+{
+  "schema": "qa-auto.case/v2",
+  "version": 2,
+  "case_id": "CASE-login-001",
+  "title": "登录页面可以打开",
+  "objective": "确认已配置环境能够显示登录入口。",
+  "status": "draft",
+  "priority": "P2",
+  "tags": [],
+  "source_refs": [
+    {
+      "type": "local_document",
+      "id": "requirements/login.md",
+      "reference": "登录入口",
+      "snapshot_ref": "qa-tests/sources/login-requirement.md",
+      "fingerprint_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "preconditions": [],
+  "data_requirements": [],
+  "steps": [
+    {
+      "step_id": "open-login",
+      "action": "打开登录页面。",
+      "expected_result": "页面显示登录标题。"
+    }
+  ],
+  "expected_result": "登录页面可访问且主要控件可见。",
+  "risk": "readonly",
+  "metadata": {
+    "created_at": "2026-08-15T00:00:00Z",
+    "updated_at": "2026-08-15T00:00:00Z",
+    "generator_version": "2.0.0-contract",
+    "content_fingerprint_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }
+}

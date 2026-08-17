@@ -1,0 +1,366 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:qa-auto:v2:config",
+  "title": "QA Auto workspace configuration v2",
+  "description": "Strict contract for qa-auto.yaml v2. Secret values are never valid configuration data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "workspace",
+    "web",
+    "cases",
+    "reporting",
+    "pingcode",
+    "secrets"
+  ],
+  "properties": {
+    "version": {
+      "const": 2
+    },
+    "workspace": {
+      "$ref": "#/$defs/workspace"
+    },
+    "web": {
+      "$ref": "#/$defs/web"
+    },
+    "cases": {
+      "$ref": "#/$defs/cases"
+    },
+    "reporting": {
+      "$ref": "#/$defs/reporting"
+    },
+    "pingcode": {
+      "$ref": "#/$defs/pingcode"
+    },
+    "secrets": {
+      "$ref": "#/$defs/secrets"
+    }
+  },
+  "$defs": {
+    "safeRelativePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\)[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$"
+    },
+    "origin": {
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^https?://(?:localhost|(?:[0-9]{1,3}\\.){3}[0-9]{1,3}|\\[[0-9A-Fa-f:]+\\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?):[1-9][0-9]{0,4}$"
+    },
+    "baseUrl": {
+      "type": "string",
+      "maxLength": 1024,
+      "pattern": "^https?://(?:localhost|(?:[0-9]{1,3}\\.){3}[0-9]{1,3}|\\[[0-9A-Fa-f:]+\\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?):[1-9][0-9]{0,4}(?:/[^\\s?#]*)?/?$"
+    },
+    "nonSecretPropertyName": {
+      "type": "string",
+      "description": "Reject names ending in credential-value terms that could disguise inline API keys, client secrets, auth/access/refresh tokens, passwords, or secrets inside a public extension map.",
+      "not": {
+        "pattern": "(?:[Aa][Pp][Ii][._-]?[Kk][Ee][Yy]|[Cc][Ll][Ii][Ee][Nn][Tt][._-]?[Ss][Ee][Cc][Rr][Ee][Tt]|[Aa][Uu][Tt][Hh][._-]?[Tt][Oo][Kk][Ee][Nn]|[Aa][Cc][Cc][Ee][Ss][Ss][._-]?[Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][._-]?[Tt][Oo][Kk][Ee][Nn]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt])$"
+      }
+    },
+    "workspace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "public_root",
+        "sources_dir",
+        "cases_dir",
+        "automation_dir",
+        "runs_dir",
+        "handoffs_dir",
+        "state_root",
+        "state_db"
+      ],
+      "properties": {
+        "public_root": {
+          "const": "qa-tests"
+        },
+        "sources_dir": {
+          "const": "qa-tests/sources"
+        },
+        "cases_dir": {
+          "const": "qa-tests/cases"
+        },
+        "automation_dir": {
+          "const": "qa-tests/automation"
+        },
+        "runs_dir": {
+          "const": "qa-tests/runs"
+        },
+        "handoffs_dir": {
+          "const": "qa-tests/handoffs"
+        },
+        "state_root": {
+          "const": ".qa-auto"
+        },
+        "state_db": {
+          "const": ".qa-auto/state.db"
+        }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["base_url", "allowed_origins"],
+      "properties": {
+        "base_url": {
+          "$ref": "#/$defs/baseUrl"
+        },
+        "allowed_origins": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/origin"
+          }
+        },
+        "auth_state_alias": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        }
+      }
+    },
+    "browser": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["engine", "headless", "default_timeout_ms", "evidence"],
+      "properties": {
+        "engine": {
+          "const": "chromium"
+        },
+        "headless": {
+          "type": "boolean"
+        },
+        "default_timeout_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 120000
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["screenshot_on_failure", "trace", "video"],
+          "properties": {
+            "screenshot_on_failure": {
+              "const": true
+            },
+            "trace": {
+              "enum": ["off", "on_failure"]
+            },
+            "video": {
+              "enum": ["off", "on_failure"]
+            }
+          }
+        }
+      }
+    },
+    "safety": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allow_mutating",
+        "destructive_policy",
+        "require_exact_scope_for"
+      ],
+      "properties": {
+        "allow_mutating": {
+          "type": "boolean"
+        },
+        "destructive_policy": {
+          "enum": ["deny", "explicit"]
+        },
+        "require_exact_scope_for": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": ["mutating", "destructive", "external_write"]
+          },
+          "allOf": [
+            {"contains": {"const": "mutating"}},
+            {"contains": {"const": "destructive"}},
+            {"contains": {"const": "external_write"}}
+          ]
+        }
+      }
+    },
+    "web": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["environments", "browser", "safety"],
+      "properties": {
+        "environments": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 32,
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/environment"
+          }
+        },
+        "browser": {
+          "$ref": "#/$defs/browser"
+        },
+        "safety": {
+          "$ref": "#/$defs/safety"
+        }
+      }
+    },
+    "cases": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["directory", "default_states", "default_tags", "priorities"],
+      "properties": {
+        "directory": {
+          "const": "qa-tests/cases"
+        },
+        "default_states": {
+          "type": "array",
+          "prefixItems": [{"const": "approved"}],
+          "minItems": 1,
+          "maxItems": 1
+        },
+        "default_tags": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          }
+        },
+        "priorities": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["P0", "P1", "P2", "P3"]
+          }
+        }
+      }
+    },
+    "reporting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runs_dir", "formats", "evidence_dir", "retention_days"],
+      "properties": {
+        "runs_dir": {
+          "const": "qa-tests/runs"
+        },
+        "formats": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["html", "json", "junit"]
+          },
+          "allOf": [
+            {"contains": {"const": "html"}},
+            {"contains": {"const": "json"}},
+            {"contains": {"const": "junit"}}
+          ]
+        },
+        "evidence_dir": {
+          "const": "evidence"
+        },
+        "retention_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3650
+        }
+      }
+    },
+    "pingcode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "base_url",
+        "project_id",
+        "field_mappings",
+        "live_testhub_sync",
+        "bug_status_publication",
+        "attachment_upload"
+      ],
+      "properties": {
+        "base_url": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://"
+        },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "requirement_work_item_type_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "bug_work_item_type_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "field_mappings": {
+          "type": "object",
+          "description": "Project-specific non-secret field IDs discovered from PingCode.",
+          "propertyNames": {
+            "allOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              },
+              {
+                "$ref": "#/$defs/nonSecretPropertyName"
+              }
+            ]
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+          }
+        },
+        "live_testhub_sync": {
+          "const": false
+        },
+        "bug_status_publication": {
+          "const": false
+        },
+        "attachment_upload": {
+          "const": false
+        }
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pingcode_credential_alias", "browser_auth_aliases"],
+      "properties": {
+        "pingcode_credential_alias": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "browser_auth_aliases": {
+          "type": "object",
+          "description": "Environment-to-credential aliases only; never credential values.",
+          "propertyNames": {
+            "allOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+              },
+              {
+                "$ref": "#/$defs/nonSecretPropertyName"
+              }
+            ]
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+          }
+        }
+      }
+    }
+  }
+}

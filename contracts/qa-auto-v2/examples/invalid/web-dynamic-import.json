@@ -1,0 +1,1 @@
+{"schema":"qa-auto.web/v1","version":1,"automation_id":"WEB-invalid-import","case_id":"CASE-invalid-import","environment":"local","steps":[{"step_id":"step-1","action":"dynamic_import","module":"example-module","timeout_ms":1000,"failure_evidence":{"screenshot":true}}]}

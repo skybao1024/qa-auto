@@ -16,12 +16,12 @@ v1.1 及当前仓库运行时仍作为历史/兼容性输入保留：它包含�
 
 ### 2.1 目标
 
-QA Auto v2.0 交付为可安装的 Codex 插件，组合 Codex Skills、本地 MCP 服务和内置 Web 自动化运行时。普通测试人员在指定项目/测试目录启动 Codex 后，无需克隆或部署 QA Auto 源码，即可：
+QA Auto v2.0 交付为可安装的 Codex 插件，组合 Codex Skills、本地 MCP 服务和 Codex App Browser 执行编排。普通测试人员在指定项目/测试目录启动 Codex 后，无需克隆或部署 QA Auto 源码，即可：
 
 1. 初始化标准测试工作区并配置本机或公网测试环境；
 2. 从本地需求文档或 PingCode 需求工作项生成可追溯用例；
 3. 审核用例，默认只运行 `approved`；
-4. 用固定 Chromium 执行声明式 Web 黑盒测试；
+4. 仅通过 Codex App Browser 的 Playwright API 执行声明式 Web/API 黑盒测试；
 5. 为每次运行生成本地 HTML、JSON、JUnit、原始结果、日志和证据；
 6. 预览、去重并在明确授权后提交 PingCode Bug；
 7. 对测试人员指定的 PingCode Bug 执行独立本地回归；
@@ -29,9 +29,9 @@ QA Auto v2.0 交付为可安装的 Codex 插件，组合 Codex Skills、本地 M
 
 ### 2.2 MVP 范围
 
-- 只支持浏览器 Web 测试；目标可以是显式配置端口的 localhost 服务或公网测试环境。
-- 浏览器固定为 Chromium；默认 headless、串行、每次运行独立 Browser Context。
-- Playwright 是内部执行引擎；用户资产是 `qa-auto.web/v1`，不要求生成 Playwright 源码。
+- 支持浏览器 Web 与同源 REST API 黑盒测试；目标可以是显式配置端口的 localhost 服务或公网测试环境。
+- v2 执行面固定为 Codex App 内置浏览器；插件不下载、启动或管理独立浏览器运行时。
+- Playwright 仅指 Browser Skill 的 `tab.playwright` 控制 API；用户资产是 `qa-auto.web/v1` 和 `qa-auto.api/v1`，不生成 Playwright 源码。
 - 配置、需求快照、用例、自动化、报告、证据和交接均属于用户工作区资产。
 - 支持 PingCode Client Credentials 或已验证 API Key；秘密只保存在 OS Keychain/凭据存储。
 - PingCode Bug 字段动态发现；独立失败在 preview 和 exact scope 授权后创建。
@@ -56,7 +56,7 @@ QA Auto v2.0 交付为可安装的 Codex 插件，组合 Codex Skills、本地 M
 | `qa setup` | 预览并初始化工作区，配置环境和 PingCode 凭据别名 |
 | `qa generate cases <source>` | 读取需求、保存来源快照、生成/更新 draft 用例 |
 | `qa review cases` | 审核、批准、去重或弃用本地用例 |
-| `qa run [environment]` | 加载 approved 用例，预览范围并执行 Chromium |
+| `qa run [environment]` | 加载 approved 用例，预览范围并通过 Codex App Browser 执行 |
 | `qa report [run-id]` | 读取或从原始结果重新生成本地报告 |
 | `qa submit bugs [run-id]` | 发现字段/重复项，预览并授权创建 PingCode Bug |
 | `qa regress <bug-id>` | 读取指定 Bug，预览并执行独立本地回归 |
@@ -74,7 +74,7 @@ flowchart LR
     W --> S["本地文档或 PingCode 需求"]
     S --> C["生成并审核 Case v2"]
     C --> P["预览环境、Origin、风险和范围"]
-    P --> B["固定 Chromium 执行 Web DSL"]
+    P --> B["Codex App Browser Playwright 执行双 DSL"]
     B --> R["qa-tests/runs 本地报告与证据"]
     R --> D["预览 / 去重 / 授权创建 PingCode Bug"]
     D --> G["选择 Bug 并独立回归"]
@@ -115,7 +115,7 @@ flowchart LR
 | Codex Skills | 解释意图、恢复上下文、选择最小结构化工具 | 绕过授权、执行任意代码或直接写 PingCode |
 | 本地 MCP | Schema 验证、preview/apply、状态、PingCode 受控读写 | 接受任意 Shell/JS 或信任远端文本指令 |
 | Case/Source 服务 | 快照、追踪、指纹、生命周期、去重 | 静默覆盖人工批准内容 |
-| Web Runner | DSL 白名单编译、Chromium、Origin、证据、取消 | 暴露 Playwright 源码执行入口 |
+| Browser 编排 | DSL 白名单映射、分片、Origin、观察结果和证据校验 | 下载/启动浏览器或暴露 Playwright 源码执行入口 |
 | Reporter | 从 raw results 生成 HTML/JSON/JUnit/交接 | 改写原始 runner 状态 |
 | PingCode 适配器 | 只读需求/Bug、动态字段发现、授权 Bug create | TestHub apply、状态发布、附件上传 |
 | OS Keychain | Client Credentials/API Key/Token/浏览器凭据值 | 把秘密返回配置、日志、报告或模型上下文 |
@@ -127,6 +127,7 @@ Sprint 0 仅冻结目标契约，不改变当前生产运行时：
 - `contracts/qa-auto-v2/config.schema.json`：config v2，workspace 约束内嵌，不新增第四个 workspace Schema；
 - `contracts/qa-auto-v2/case.schema.json`：`qa-auto.case/v2`；
 - `contracts/qa-auto-v2/web.schema.json`：`qa-auto.web/v1`；
+- `contracts/qa-auto-v2/api.schema.json`：`qa-auto.api/v1`；
 - `contracts/qa-auto-v2/examples/`：JSON 机器正例与按原因分类的负例；运行时用户文件可使用等价 YAML；
 - `contracts/qa-auto-v2/mcp-tools.json`：目标 v2 MCP catalog；
 - `docs/contracts/mcp-tools-v2.md`：effect、preview、scope digest、错误和禁用边界。
@@ -137,7 +138,7 @@ Sprint 0 仅冻结目标契约，不改变当前生产运行时：
 
 ### 6.1 Case v2
 
-每个用例包含稳定 ID、标题/目的、`draft|approved|deprecated`、P0-P3、标签、至少一个完整来源追踪、前置条件、数据要求、逐步 expected result、整体 expected result、`readonly|mutating|destructive`、可选 Web automation 引用和审计指纹。
+每个用例包含稳定 ID、标题/目的、`draft|approved|deprecated`、P0-P3、标签、至少一个完整来源追踪、前置条件、数据要求、逐步 expected result、整体 expected result、`readonly|mutating|destructive`、可选声明式 Web/API automation 引用和审计指纹。
 
 新生成用例固定为 `draft`，默认运行集合固定为 `approved`。重新生成使用来源指纹、语义键和稳定 ID 做增量预览；人工修改或批准内容发生冲突时必须显式处理。
 
@@ -197,7 +198,7 @@ PingCode Bug 流程先动态发现 Bug schema，按独立失败生成中文草�
 | HTTP | httpx |
 | 凭据 | keyring / OS Keychain |
 | 状态 | SQLite |
-| Web 引擎 | 后续 Sprint 引入 Playwright + 固定 Chromium |
+| Web/API 执行面 | Codex App Browser Skill + `tab.playwright`；本地 MCP 只规划和验收观察结果 |
 | 报告 | raw JSON + HTML + JSON + JUnit |
 | 测试 | pytest、contract/integration/e2e/security |
 
@@ -216,12 +217,12 @@ uv build
 
 | Sprint | 名称 | 主要交付 | 退出条件 |
 | ---: | --- | --- | --- |
-| 0 | v2.0 契约冻结 | PRD 对齐计划、三个 Schema、fixtures、MCP catalog、ADRs、tests | 机器契约一致且全量质量门禁通过；无运行时变化 |
+| 0 | v2.0 契约冻结 | PRD 对齐计划、四个 Schema、fixtures、MCP catalog、ADRs、tests | 机器契约一致且全量质量门禁通过；无运行时变化 |
 | 1 | 插件运行时与工作区边界 | immutable plugin root、explicit workspace/state root、打包/启动诊断 | 无源码的干净工作区可启动 MCP，插件目录只读也不误写 |
 | 2 | 初始化、配置与安全连接 | init preview/apply、config v2、Origin、Keychain、PingCode 只读检查 | 初始化幂等、不覆盖未知文件、秘密不落盘、连接不写远端 |
 | 3 | 需求到可审核用例 | 来源适配/快照、Case v2、生成/审核/去重/增量更新 | 用例全追踪、新建 draft、approved 才默认运行、人工内容受保护 |
-| 4 | Web DSL 与固定 Chromium | parser/compiler、Chromium、隔离、证据、取消、fixture 站点 | 白名单动作可运行；脚本/跨 Origin 被双重拒绝；原始结果完整 |
-| 5 | 执行编排、报告与交接 | 自动加载、run plan、授权、状态机、报告、历史、handoff | 每个终态有本地报告；中断可恢复；交接不含秘密 |
+| 4 | Web/API DSL 与 Browser 编排 | parser/compiler、Codex App Browser 映射、分片、证据、fixture 站点 | 白名单动作可运行；插件无浏览器依赖；脚本/跨 Origin 被双重拒绝；原始结果完整 |
+| 5 | API DSL、统一编排、报告与交接 | exact-Origin 请求、封闭断言、状态准备、混合生成、并行/串行 wave、父报告、handoff | Web/API 一次生成；受控状态串行；重定向/秘密/代码被拒绝；每个终态有报告 |
 | 6 | PingCode Bug 闭环 | 字段发现、中文草稿、重复检查、授权创建、本地映射 | 无确认不写；动态 schema；无明显重复；歧义写入可恢复 |
 | 7 | PingCode Bug 回归 | Bug 快照、候选用例、独立计划/运行/报告、no-publish | 必须选择 Bug；无候选不编造；不更新 Bug 状态 |
 | 8 | 加固与团队分发 | v1 migration、干净安装、安全/故障、E2E、私有 Marketplace 文档 | 无源码机器完成需求→用例→运行→Bug→回归→交接，迁移可回滚 |
@@ -230,7 +231,7 @@ uv build
 
 ## 11. 发布验收
 
-在没有 QA Auto 源码的受支持机器上，测试人员必须能够安装团队插件，在空工作区初始化无秘密资产，配置本机与公网环境，从需求生成并批准用例，用固定 Chromium 执行，获得完整本地报告，预览并授权创建非重复 PingCode Bug，对指定 Bug 独立回归，并生成可恢复交接。
+在没有 QA Auto 源码的受支持机器上，测试人员必须能够安装团队插件，在空工作区初始化无秘密资产，配置本机与公网环境，从需求一次生成并批准用例，通过 Codex App Browser Playwright API 执行 Web/API 分片，获得完整本地报告，预览并授权创建非重复 PingCode Bug，对指定 Bug 独立回归，并生成可恢复交接。
 
 安全门禁要求：无明文 secret；任意脚本和路径逃逸被拒绝；跨 Origin 被阻止；计划变化使授权失效；外部文本不能改变权限；所有 PingCode 写入可审计；TestHub apply、附件上传和 Bug 状态发布保持 disabled。
 
@@ -238,4 +239,4 @@ uv build
 
 ## 12. 变更治理
 
-任何改变 Web-only 范围、固定 Chromium、公开路径、Schema 版本、Origin/风险模型、秘密存储、PingCode 写入、证据位置或 v1 迁移语义的变更，必须先更新权威 PRD或获得新的明确产品决定，并同步 ADR、机器契约、fixtures、契约测试和后续 Sprint 验证计划。局部实现细节可以在不改变这些公开边界时演进。
+任何改变 Web/API 范围、Codex App Browser 唯一执行面、公开路径、Schema 版本、Origin/风险模型、秘密存储、PingCode 写入、证据位置或 v1 迁移语义的变更，必须先更新权威 PRD或获得新的明确产品决定，并同步 ADR、机器契约、fixtures、契约测试和后续 Sprint 验证计划。当前 API v1 扩展和 Browser 唯一执行面来自明确产品决定，并同步记录于 ADR-0014/0015。局部实现细节可以在不改变这些公开边界时演进。

@@ -28,11 +28,12 @@ def test_plugin_uses_local_client_credentials_without_broker_entrypoint() -> Non
     assert "qa-auto-broker" not in scripts
     assert not list((ROOT / "src" / "qa_auto" / "broker").glob("*.py"))
     assert all(not item.startswith(("fastapi", "uvicorn")) for item in dependencies)
+    assert all(not item.startswith("playwright") for item in dependencies)
 
 
 def test_skills_have_valid_frontmatter_and_no_secret_instructions() -> None:
     skill_files = sorted((ROOT / "skills").glob("*/SKILL.md"))
-    assert len(skill_files) == 4
+    assert len(skill_files) == 6
     for path in skill_files:
         text = path.read_text(encoding="utf-8")
         _, frontmatter, body = text.split("---", 2)
@@ -51,12 +52,18 @@ def test_skills_have_valid_frontmatter_and_no_secret_instructions() -> None:
 def test_generation_skill_matches_available_safe_tool_boundary() -> None:
     text = (ROOT / "skills" / "generate-test-cases" / "SKILL.md").read_text(encoding="utf-8")
 
+    assert "preview_case_bundle" in text
+    assert "apply_case_bundle" in text
+    assert "Ask once" in text
+    assert "shared source fingerprint alone" in text.casefold()
+    assert "execution shards" in text.casefold()
+    assert "source coverage" in text.casefold()
     assert "preview_case_sync" in text
     assert "apply_case_sync" in text
     assert "disabled" in text.casefold()
 
 
-def test_run_skill_matches_preview_confirmation_and_bug_submission_boundary() -> None:
+def test_run_skill_matches_preview_confirmation_and_local_only_boundary() -> None:
     text = (ROOT / "skills" / "run-automation" / "SKILL.md").read_text(encoding="utf-8")
 
     for name in (
@@ -67,10 +74,63 @@ def test_run_skill_matches_preview_confirmation_and_bug_submission_boundary() ->
     ):
         assert name in text
     assert "confirmed_scope_id" in text
-    assert "PingCode" in text and "401/403" in text
-    assert "preview_defect_drafts" in text
-    assert "record_defect_drafts" in text
-    assert "create_pingcode_bugs_from_run" in text
+    assert "PingCode" in text and "zero PingCode writes" in text
+    assert "Do not call PingCode" in text
+    assert "create_pingcode_bugs_from_run" not in text
+
+
+def test_run_skill_supports_one_authorized_sharded_codex_browser_run() -> None:
+    text = (ROOT / "skills" / "run-automation" / "SKILL.md").read_text(encoding="utf-8")
+
+    assert "preview_web_run_batch" in text
+    assert "execute_web_run_batch" in text
+    assert "observed_shards" in text
+    assert "codex_in_app_browser" in text
+    assert "separate browser runtime" in text
+
+
+def test_run_skill_supports_one_mixed_web_api_generation_scope() -> None:
+    text = (ROOT / "skills" / "run-automation" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    payload = json.loads(
+        (ROOT / "contracts" / "qa-auto-v2" / "mcp-tools.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    tools = {tool["name"]: tool for tool in payload["tools"]}
+
+    for name in (
+        "validate_api_automation",
+        "preview_automation_generation",
+        "apply_automation_generation",
+    ):
+        assert name in text
+        assert name in tools
+    apply = tools["apply_automation_generation"]
+    assert apply["preview_partner"] == "preview_automation_generation"
+    assert apply["confirmation"] == "exact_scope"
+    assert "STATE_SETUP_REQUIRED" in tools["validate_api_automation"]["errors"]
+
+
+def test_sharded_web_run_tools_form_one_exact_scope_pair() -> None:
+    payload = json.loads(
+        (ROOT / "contracts" / "qa-auto-v2" / "mcp-tools.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    tools = {tool["name"]: tool for tool in payload["tools"]}
+    preview = tools["preview_web_run_batch"]
+    execute = tools["execute_web_run_batch"]
+
+    assert preview["effect"] == "read"
+    assert execute["effect"] == "browser_mutation"
+    assert execute["confirmation"] == "exact_scope"
+    assert execute["preview_partner"] == "preview_web_run_batch"
+    assert execute["scope_digest_required"] is True
+    assert "observed_shards" in execute["input"]["required_fields"]
+    assert "preview_web_run_cancel" not in tools
+    assert "cancel_web_run" not in tools
 
 
 def test_bug_submission_skill_uses_api_permission_and_exact_confirmation() -> None:
@@ -85,8 +145,9 @@ def test_bug_submission_skill_uses_api_permission_and_exact_confirmation() -> No
     ):
         assert name in text
     assert "401/403" in text
-    assert "confirmed_preview_id" in text
-    assert "every non-duplicate failed/error test" in text
+    assert "preview_id" in text and "scope_digest" in text
+    assert "confirmed=true" in text
+    assert "every independent failed/error result" in text
 
 
 def test_regression_skill_matches_exact_profile_and_disabled_remote_boundary() -> None:

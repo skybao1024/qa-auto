@@ -3,6 +3,7 @@ from __future__ import annotations
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
+from qa_auto.api.validation import ApiAutomationService
 from qa_auto.auth.keychain import KeyringCredentialStore
 from qa_auto.cases.v2_models import CaseReviewChangeV2
 from qa_auto.config import FrameworkKind
@@ -31,6 +32,7 @@ from qa_auto.services.pingcode_connection import PingCodeConnectionService
 from qa_auto.services.pingcode_requirement import PingCodeRequirementReaderV2
 from qa_auto.services.read_tools import QaAutoReadService
 from qa_auto.services.web_automation_generation import (
+    AutomationGenerationService,
     WebAutomationGenerationService,
 )
 from qa_auto.services.workspace_setup import (
@@ -39,6 +41,7 @@ from qa_auto.services.workspace_setup import (
 from qa_auto.services.workspace_setup import (
     preview_workspace_init as preview_workspace_init_service,
 )
+from qa_auto.web.batch import WebRunBatchService
 from qa_auto.web.execution import WebRunExecutionService
 from qa_auto.web.planning import WebExecutionSurface, WebRunPlanningService
 from qa_auto.web.validation import WebAutomationService
@@ -52,8 +55,9 @@ mcp = FastMCP(
         "inside tool-to-tool protocol handling. Never ask testers to copy, repeat, compare, or "
         "inspect those fields. User-facing summaries should focus on cases, business effects, "
         "and results. Never request or return access tokens, client credentials, cookies, or "
-        "auth headers. Generate Web automation only from approved cases and explicit page, "
-        "control, and test-data evidence; never invent locators, routes, or credentials. After "
+        "auth headers. Generate Web/API automation only from approved cases and explicit page, "
+        "API, control, and test-data evidence; never invent locators, routes, payloads, or "
+        "credentials. After "
         "a terminal Web run with failed or error cases, continue through the read-only PingCode "
         "Bug duplicate and submission preview, then show complete drafts, failure screenshots, "
         "the target project, counts, and authorization_request data categories. Skill selection "
@@ -229,8 +233,8 @@ def get_config(workspace_root: str) -> dict[str, object]:
     annotations=READ_ANNOTATIONS,
     description=(
         "Validate an in-memory QA Auto config v2 against the packaged frozen Schema, exact "
-        "Origins, fixed Chromium policy, safe workspace paths, and credential aliases. Returns "
-        "only normalized non-secret values and redacted issues; performs no writes."
+        "Origins, fixed Codex App Browser policy, safe workspace paths, and credential aliases. "
+        "Returns only normalized non-secret values and redacted issues; performs no writes."
     ),
 )
 def validate_config(
@@ -260,10 +264,69 @@ def validate_web_automation(
 @mcp.tool(
     annotations=READ_ANNOTATIONS,
     description=(
+        "Validate one in-memory or workspace-local qa-auto.api/v1 automation against the "
+        "packaged frozen Schema, exact configured Origin, closed request/assertion vocabulary, "
+        "approved Case v2 risk, and explicit controlled-state setup. Arbitrary headers, secrets, "
+        "redirect following, and executable code are rejected. Performs no request or write."
+    ),
+)
+def validate_api_automation(
+    workspace_root: str,
+    automation: str | dict[str, object],
+) -> dict[str, object]:
+    result = ApiAutomationService(resolve_runtime_context(workspace_root)).validate(automation)
+    return result.model_dump(mode="json")
+
+
+@mcp.tool(
+    annotations=READ_ANNOTATIONS,
+    description=(
+        "Validate one mixed batch of exact qa-auto.web/v1 and qa-auto.api/v1 proposals for "
+        "approved cases. Returns lane, title, final risk, automatic risk escalations, actions, "
+        "and stable conflicts under one final-confirmation scope. Never writes files, performs "
+        "HTTP requests, controls a Browser tab, resolves credentials, or accesses PingCode."
+    ),
+)
+def preview_automation_generation(
+    workspace_root: str,
+    environment: str,
+    proposals: list[dict[str, object]],
+) -> dict[str, object]:
+    return AutomationGenerationService(resolve_runtime_context(workspace_root)).preview(
+        environment, proposals
+    )
+
+
+@mcp.tool(
+    annotations=LOCAL_WRITE_ANNOTATIONS,
+    description=(
+        "SIDE EFFECTS: atomically persist only the unchanged mixed Web/API proposal batch and "
+        "link its approved Case v2 assets, including previewed risk escalations needed by API "
+        "state setup. Requires confirmed=true once for the exact internal preview; callers must "
+        "not add per-case approval prompts. Existing assets are never overwritten. Performs no "
+        "HTTP request, browser execution, PingCode access, or secret resolution."
+    ),
+)
+def apply_automation_generation(
+    workspace_root: str,
+    preview_id: str,
+    scope_digest: str,
+    confirmed: bool,
+) -> dict[str, object]:
+    return AutomationGenerationService(resolve_runtime_context(workspace_root)).apply(
+        preview_id=preview_id,
+        scope_digest=scope_digest,
+        confirmed=confirmed,
+    )
+
+
+@mcp.tool(
+    annotations=READ_ANNOTATIONS,
+    description=(
         "Validate exact qa-auto.web/v1 proposals for approved Case v2 assets and one configured "
         "environment. Returns tester-relevant case titles, risks, action summaries, and stable "
-        "conflicts plus an internal exact scope. Never writes files, starts Chromium, resolves "
-        "credential values, or accesses PingCode. Keep preview IDs and digests internal."
+        "conflicts plus an internal exact scope. Never writes files, controls a Browser tab, "
+        "resolves credential values, or accesses PingCode. Keep preview IDs and digests internal."
     ),
 )
 def preview_web_automation_generation(
@@ -283,7 +346,7 @@ def preview_web_automation_generation(
         "assets. A direct tester request to run the unchanged approved scope can supply the "
         "business authorization; callers then pass confirmed=true and the exact internal "
         "preview ID and digest without another prompt. Existing automation and linked cases are "
-        "never overwritten. Never starts Chromium or accesses PingCode."
+        "never overwritten. Never controls a Browser tab or accesses PingCode."
     ),
 )
 def apply_web_automation_generation(
@@ -302,9 +365,10 @@ def apply_web_automation_generation(
 @mcp.tool(
     annotations=READ_ANNOTATIONS,
     description=(
-        "Discover approved Case v2 assets with valid declarative Web v1 automation for one "
+        "Discover approved Case v2 assets with valid Web v1 or API v1 automation for one "
         "configured exact-Origin environment. Applies deterministic tag, priority, and case-ID "
-        "filters and returns stable exclusion reasons, including API, operations, unsupported "
+        "filters and returns stable exclusion reasons, including missing API generation, "
+        "operations, unsupported "
         "Web capability, and controlled-state setup boundaries for missing automation. Never "
         "starts a browser or writes files."
     ),
@@ -328,11 +392,11 @@ def discover_runnable_cases(
     annotations=READ_ANNOTATIONS,
     description=(
         "Build an immutable, expiring Web v2 run preview from exact approved cases, validated "
-        "automation assets, chosen browser surface, allowed Origins, and aggregated risk. Returns "
-        "a scope digest without starting a browser or writing local/remote state. Pass explicit "
-        "case IDs after discovery so one tester run request can authorize the unchanged approved "
-        "readonly/mutating batch without weakening exact-scope or Origin checks. The tester-facing "
-        "default is the visible Codex in-app Browser; managed Chromium is unattended opt-in."
+        "automation assets, the fixed Codex App Browser surface, allowed Origins, and aggregated "
+        "risk. Returns a scope digest without starting a browser or writing local/remote state. "
+        "Pass explicit case IDs after discovery so one tester run request can authorize the "
+        "unchanged approved readonly/mutating batch without weakening exact-scope or Origin "
+        "checks. The visible Codex App Browser is the only v2 execution surface."
     ),
 )
 def preview_web_run(
@@ -353,22 +417,82 @@ def preview_web_run(
 
 
 @mcp.tool(
+    annotations=READ_ANNOTATIONS,
+    description=(
+        "Build one immutable Codex App Browser batch from exact approved Web/API cases. "
+        "Automatically separates state-independent readonly/mutating cases into bounded parallel "
+        "shards and controlled-state cases into ordered serial waves, while excluding destructive "
+        "cases for a separate scope. Returns one batch scope plus internal child scopes without "
+        "performing requests, controlling a tab, or writing files. A direct run request authorizes "
+        "the unchanged non-destructive batch; keep batch/shard IDs and digests internal."
+    ),
+)
+def preview_web_run_batch(
+    workspace_root: str,
+    environment: str,
+    tags: list[str] | None = None,
+    priorities: list[str] | None = None,
+    case_ids: list[str] | None = None,
+    max_parallel_shards: int = 4,
+    target_cases_per_shard: int = 5,
+    execution_surface: WebExecutionSurface = "codex_in_app_browser",
+) -> dict[str, object]:
+    return WebRunBatchService(resolve_runtime_context(workspace_root)).preview(
+        environment,
+        tags=tags,
+        priorities=priorities,
+        case_ids=case_ids,
+        max_parallel_shards=max_parallel_shards,
+        target_cases_per_shard=target_cases_per_shard,
+        execution_surface=execution_surface,
+    )
+
+
+@mcp.tool(
+    annotations=EXECUTE_ANNOTATIONS,
+    description=(
+        "SIDE EFFECTS: validate and commit strict terminal observations from the unchanged exact "
+        "Codex App Browser Web/API shards after the Browser skill has executed them. This tool "
+        "never starts or downloads a browser. It preserves serial-wave ordering, writes immutable "
+        "child results, and creates one parent raw result for the existing report workflow. "
+        "Requires confirmed=true, the exact internal batch preview ID/digest, and one observation "
+        "for every planned shard; do not ask again for readonly or mutating child shards. Never "
+        "runs destructive cases or writes PingCode."
+    ),
+)
+async def execute_web_run_batch(
+    workspace_root: str,
+    preview_id: str,
+    scope_digest: str,
+    confirmed: bool,
+    observed_shards: list[dict[str, object]],
+) -> dict[str, object]:
+    return await WebRunBatchService(resolve_runtime_context(workspace_root)).execute(
+        preview_id=preview_id,
+        scope_digest=scope_digest,
+        confirmed=confirmed,
+        observed_shards=observed_shards,
+    )
+
+
+@mcp.tool(
     annotations=EXECUTE_ANNOTATIONS,
     description=(
         "SIDE EFFECTS: record only the unchanged previewed Case v2 scope and write "
-        "workspace-local run-plan/raw-result assets. For the visible Codex in-app Browser, accept "
-        "strict ordered terminal observations only after the agent has shown the run live; for "
-        "explicit unattended mode, execute the isolated managed Chromium runner. Requires "
-        "confirmed=true and the exact internal preview ID and digest; a direct tester request to "
-        "run that unchanged approved readonly/mutating scope is sufficient business authorization "
-        "for every exact browser step, including form submission and test-record creation, and "
-        "must not trigger another QA Auto confirmation. Progress is status-only: continue without "
-        "asking whether to submit, continue after a failure, start the next case, or report. "
+        "workspace-local run-plan/raw-result assets. Accept strict ordered Web/API terminal "
+        "observations only after the agent has executed the plan through the Codex App Browser's "
+        "Playwright API and shown the run live. This tool never starts or downloads a browser. "
+        "Requires confirmed=true and the exact internal preview ID and digest; a direct tester "
+        "request to run that unchanged approved readonly/mutating scope is sufficient business "
+        "authorization for every exact browser step, including form submission and test-record "
+        "creation, and must not trigger another QA Auto confirmation. Progress is status-only: "
+        "continue without asking whether to submit, continue after a failure, start the next "
+        "case, or report. "
         "Present truthful outcomes. A visible failed/error step may include one direct bounded PNG "
         "or JPEG failure_screenshot envelope captured from the active in-app Browser tab; JPEG is "
         "decoded and re-encoded as PNG before the exact evidence is stored. Never writes PingCode, "
         "never accepts "
-        "unmanaged evidence paths, and fails closed if the selected browser surface is unavailable."
+        "unmanaged evidence paths."
     ),
 )
 async def execute_web_run(
@@ -401,41 +525,6 @@ async def execute_web_run(
 )
 def get_web_run(workspace_root: str, run_id: str) -> dict[str, object]:
     return WebRunExecutionService(resolve_runtime_context(workspace_root)).get(run_id)
-
-
-@mcp.tool(
-    annotations=READ_ANNOTATIONS,
-    description=(
-        "Inspect whether one exact workspace-local Web run is active and build an internal "
-        "exact-scope cancellation preview. A direct request to stop the current run is sufficient "
-        "authorization for the unchanged cancellation scope; never add a second prompt or ask "
-        "the tester to inspect IDs or digests. Sends no signal and accesses no PingCode endpoint."
-    ),
-)
-def preview_web_run_cancel(workspace_root: str, run_id: str) -> dict[str, object]:
-    return WebRunExecutionService(resolve_runtime_context(workspace_root)).preview_cancel(run_id)
-
-
-@mcp.tool(
-    annotations=LOCAL_WRITE_ANNOTATIONS,
-    description=(
-        "SIDE EFFECTS: signal only the exact active Chromium operation bound to an unchanged "
-        "cancellation preview and continue final raw-result generation. Requires confirmed=true "
-        "and the exact internal preview ID and digest. Never writes PingCode and never exposes "
-        "protocol details to the tester."
-    ),
-)
-async def cancel_web_run(
-    workspace_root: str,
-    preview_id: str,
-    scope_digest: str,
-    confirmed: bool,
-) -> dict[str, object]:
-    return await WebRunExecutionService(resolve_runtime_context(workspace_root)).cancel(
-        preview_id=preview_id,
-        scope_digest=scope_digest,
-        confirmed=confirmed,
-    )
 
 
 @mcp.tool(
@@ -578,6 +667,61 @@ async def read_requirement_source(
     return await case_v2_service(workspace_root).read_requirement_source(
         source,
         section,
+    )
+
+
+@mcp.tool(
+    annotations=READ_ANNOTATIONS,
+    description=(
+        "Prepare one complete final Case v2 candidate bundle from an exact source_id. Runs "
+        "generation, source coverage accounting, final-state planning, conflict detection, and "
+        "semantic duplicate analysis without writing files. Returns every full candidate, the "
+        "cases that will be created, updated, approved, or left unchanged, and a risk-isolated "
+        "stable execution shard plan. Explicit acceptance rows take precedence; otherwise every "
+        "structured requirement/acceptance-criteria row becomes a traceable candidate. "
+        "Stateless readonly and mutating shards may run in parallel sessions with isolated browser "
+        "or case-namespaced data; controlled-state and destructive shards remain serial. Present "
+        "this as the single tester review surface; "
+        "keep protocol and storage fields internal."
+    ),
+)
+async def preview_case_bundle(
+    workspace_root: str,
+    source_id: str,
+    case_ids: list[str] | None = None,
+    generation_policy: dict[str, object] | None = None,
+    max_parallel_shards: int = 4,
+    target_cases_per_shard: int = 5,
+) -> dict[str, object]:
+    return await case_v2_service(workspace_root).preview_bundle(
+        source_id,
+        case_ids=case_ids,
+        generation_policy=generation_policy,
+        max_parallel_shards=max_parallel_shards,
+        target_cases_per_shard=target_cases_per_shard,
+    )
+
+
+@mcp.tool(
+    annotations=LOCAL_WRITE_ANNOTATIONS,
+    description=(
+        "SIDE EFFECTS: after one explicit confirmation of the complete unchanged candidate set, "
+        "persist its source snapshot and Case v2 assets and promote every ready candidate directly "
+        "to approved in the same bounded operation. Requires confirmed=true and the exact internal "
+        "preview ID and digest. Rechecks the source, cases, and ledger; never opens a browser or "
+        "writes PingCode."
+    ),
+)
+async def apply_case_bundle(
+    workspace_root: str,
+    preview_id: str,
+    scope_digest: str,
+    confirmed: bool,
+) -> dict[str, object]:
+    return await case_v2_service(workspace_root).apply_bundle(
+        preview_id=preview_id,
+        scope_digest=scope_digest,
+        confirmed=confirmed,
     )
 
 

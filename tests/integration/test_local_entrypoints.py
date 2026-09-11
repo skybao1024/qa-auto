@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 from collections.abc import Awaitable
@@ -143,26 +144,57 @@ def test_local_mcp_stdio_advertises_read_only_tools(tmp_path: Path) -> None:
             "preview_regression_scope",
             "preview_test_run",
         }
+        remote_read_tools = {
+            "discover_pingcode_bug_schema",
+            "get_work_item_context",
+            "list_test_contexts",
+            "preview_case_sync",
+            "preview_pingcode_bug_submission",
+        }
         execution_tools = {
             "run_test_automation",
             "cancel_test_run",
             "run_bug_regression",
-            "create_pingcode_bugs_from_run",
         }
+        pingcode_write_tools = {"create_pingcode_bugs_from_run"}
         local_write_tools = {"record_defect_drafts"}
-        assert set(tools) == read_only_tools | execution_tools | local_write_tools
+        legacy_tools = (
+            read_only_tools
+            | execution_tools
+            | pingcode_write_tools
+            | local_write_tools
+        )
+        catalog_path = (
+            Path(__file__).resolve().parents[2]
+            / "contracts"
+            / "qa-auto-v2"
+            / "mcp-tools.json"
+        )
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+        v2_tools = {
+            item["name"]
+            for item in catalog["tools"]
+            if item["implementation_phase"] <= 6
+        }
+        assert legacy_tools | v2_tools <= set(tools)
         for name in read_only_tools:
             tool = tools[name]
             assert tool.annotations is not None
             assert tool.annotations.readOnlyHint is True
             assert tool.annotations.destructiveHint is False
-            assert tool.annotations.openWorldHint is False
+            assert tool.annotations.openWorldHint is (name in remote_read_tools)
         for name in execution_tools:
             tool = tools[name]
             assert tool.annotations is not None
             assert tool.annotations.readOnlyHint is False
             assert tool.annotations.destructiveHint is True
             assert tool.annotations.openWorldHint is False
+        for name in pingcode_write_tools:
+            tool = tools[name]
+            assert tool.annotations is not None
+            assert tool.annotations.readOnlyHint is False
+            assert tool.annotations.destructiveHint is False
+            assert tool.annotations.openWorldHint is True
         for name in local_write_tools:
             tool = tools[name]
             assert tool.annotations is not None

@@ -42,7 +42,6 @@ REQUIRED_SMOKE_TOOLS = frozenset(
 )
 DISABLED_SMOKE_TOOLS = frozenset({"apply_case_sync"})
 MCP_RUNTIME_COMMAND = "qa-auto-mcp"
-BROWSER_INSTALL_COMMAND = "qa-auto"
 EXPECTED_QA_AUTO_SKILLS = (
     "generate-test-cases",
     "regress-pingcode-defect",
@@ -123,7 +122,6 @@ class LocalPluginInstallPreview:
                 "marketplace_manifest_writes": 0,
                 "codex_plugin_install": bool(self.ok),
                 "uv_tool_runtime_install": bool(self.ok),
-                "chromium_runtime_install": bool(self.ok),
                 "mcp_smoke": False,
                 "pingcode_network_requests": 0,
                 "pingcode_writes": 0,
@@ -149,7 +147,6 @@ class LocalPluginInstallResult:
             **asdict(self),
             "codex_plugin_add": "succeeded",
             "uv_tool_runtime_install": "succeeded",
-            "chromium_runtime_install": "succeeded",
             "marketplace_manifest_writes": 0,
             "pingcode_network_requests": 0,
             "pingcode_writes": 0,
@@ -566,37 +563,10 @@ def _install_uv_tool_runtime(plugin_root: Path) -> str:
             "MCP_RUNTIME_INSTALL_FAILED",
             f"QA Auto MCP runtime preparation exited with status {completed.returncode}",
         )
-    browser_environment = _runtime_install_environment()
-    browser_environment["PLAYWRIGHT_BROWSERS_PATH"] = "0"
-    browser_installer = _managed_tool_command(
-        uv,
-        BROWSER_INSTALL_COMMAND,
-        browser_environment,
-        error_code="BROWSER_RUNTIME_INSTALL_FAILED",
-    )
-    try:
-        browser_completed = subprocess.run(  # noqa: S603 - exact managed argv, no shell
-            [browser_installer, "browser-runtime-install"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=900,
-            env=browser_environment,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise LocalPluginInstallError(
-            "BROWSER_RUNTIME_INSTALL_FAILED",
-            f"QA Auto Chromium preparation did not complete: {type(exc).__name__}",
-        ) from None
-    if browser_completed.returncode != 0:
-        raise LocalPluginInstallError(
-            "BROWSER_RUNTIME_INSTALL_FAILED",
-            f"QA Auto Chromium preparation exited with status {browser_completed.returncode}",
-        )
     return _managed_tool_command(
         uv,
         MCP_RUNTIME_COMMAND,
-        browser_environment,
+        _runtime_install_environment(),
         error_code="MCP_RUNTIME_INSTALL_FAILED",
     )
 

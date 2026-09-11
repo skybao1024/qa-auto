@@ -45,13 +45,10 @@ class WebEnvironmentConfigV2(_ConfigV2Model):
 
 class BrowserEvidenceConfigV2(_ConfigV2Model):
     screenshot_on_failure: Literal[True]
-    trace: Literal["off", "on_failure"]
-    video: Literal["off", "on_failure"]
 
 
 class BrowserConfigV2(_ConfigV2Model):
-    engine: Literal["chromium"]
-    headless: bool
+    surface: Literal["codex_in_app_browser"]
     default_timeout_ms: int
     evidence: BrowserEvidenceConfigV2
 

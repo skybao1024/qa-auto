@@ -2,8 +2,8 @@
 
 - 状态：已确认，作为 v2.0 实施基线
 - 确认日期：2026-08-15
-- 产品形态：Codex 插件（Skills + 本地 MCP 服务 + 内置 Web 自动化运行时）
-- 适用范围：浏览器 Web 测试；目标可以是本机服务或公网测试环境
+- 产品形态：Codex 插件（Skills + 本地 MCP 服务 + Codex App Browser 执行编排）
+- 适用范围：浏览器 Web 与同源 REST API 黑盒测试；目标可以是本机服务或公网测试环境
 - 权威关系：本文件是 v2.0 的产品需求来源；与 `docs/development-plan.md` v1.1 冲突时，以本文件为准
 
 ## 1. 背景
@@ -18,7 +18,7 @@ v2.0 将 QA Auto 交付为可安装的 Codex 插件。用户只需在待测试�
 2. 首次使用时在当前工作区生成标准测试资产目录和本地配置。
 3. 从本地需求文档或 PingCode 需求工作项生成可追溯、可审核的测试用例。
 4. 运行时自动加载已批准且适用于目标环境的本地用例。
-5. 使用固定 Chromium 浏览器执行本机或公网 Web 黑盒测试。
+5. 仅通过 Codex App 内置浏览器及其 Playwright API 执行页面行为和同源 API 黑盒测试。
 6. 为每次执行生成独立、可追溯的本地 HTML、JSON、JUnit 和证据资产。
 7. 将经过预览和授权的独立失败提交为 PingCode Bug，并避免明显重复提交。
 8. 支持选择 PingCode Bug，加载关联证据和本地用例后执行独立回归。
@@ -41,7 +41,7 @@ v2.0 MVP 不包含：
 
 ### 4.1 首次初始化
 
-用户在目标工作目录启动 Codex，会话调用 QA Auto 初始化能力。插件创建 `qa-tests/` 目录和 `qa-auto.yaml`，检查固定浏览器运行时，指导用户将 PingCode 密钥写入操作系统凭据存储，并验证只读连接。密钥不得写入工作区文件。
+用户在目标工作目录启动 Codex，会话调用 QA Auto 初始化能力。插件创建 `qa-tests/` 目录和 `qa-auto.yaml`，声明 Codex App Browser 为唯一执行面，指导用户将 PingCode 密钥写入操作系统凭据存储，并验证只读连接。密钥不得写入工作区文件。
 
 ### 4.2 从需求生成用例
 
@@ -49,7 +49,7 @@ v2.0 MVP 不包含：
 
 ### 4.3 自动化测试
 
-用户选择环境并发起执行。插件从 `qa-tests/cases/` 自动加载符合筛选条件的已批准用例，完成执行计划预览和必要的授权后，使用固定 Chromium 执行声明式 Web 步骤。运行过程保留原始结果，任何报告层都不得把失败或错误改写为通过。
+用户选择环境并发起执行。插件从 `qa-tests/cases/` 自动加载符合筛选条件的已批准用例，连续补齐声明式 Web/API 资产，形成一次最终作用域后，由 Codex App Browser 的 Playwright API 执行。无共享状态用例可进入独立 Browser 标签页/会话的有界并发分片，显式状态准备进入串行 wave。插件本身只规划分片并校验、保存严格观察结果，不下载或启动独立浏览器。任何报告层都不得把失败或错误改写为通过。
 
 ### 4.4 Bug 提交
 
@@ -102,7 +102,7 @@ v2.0 MVP 不包含：
 
 - `sources/`：需求来源快照和来源元数据；
 - `cases/`：可审核、可版本控制的 YAML 用例资产；
-- `automation/`：声明式 Web 自动化定义，不存放任意可执行脚本；
+- `automation/`：声明式 Web/API 自动化定义，不存放任意可执行脚本；
 - `runs/<run-id>/`：一次执行的计划、原始结果、HTML、JSON、JUnit 和证据；
 - `handoffs/`：面向人的 Markdown 交接记录；
 - `.qa-auto/`：SQLite 状态、文件锁、缓存和运行控制信息。
@@ -114,7 +114,7 @@ v2.0 MVP 不包含：
 - `version`：固定为 `2`；
 - `workspace`：公开测试资产目录和内部状态目录；
 - `web.environments`：环境名称、`base_url` 和允许访问的 Origin；
-- `web.browser`：固定 `chromium`、headless 策略、超时、证据策略；
+- `web.browser`：固定 `codex_in_app_browser` 执行面、超时和截图证据策略；
 - `web.safety`：默认拒绝的危险操作和授权策略；
 - `cases`：用例目录、默认状态筛选、标签和优先级策略；
 - `reporting`：报告格式和保留策略；
@@ -144,7 +144,7 @@ v2.0 MVP 不包含：
 
 状态固定为 `draft`、`approved`、`deprecated`。默认执行只加载 `approved`。重新生成时必须以来源指纹、语义键和稳定 ID 做增量更新，不能静默覆盖人工审核后的内容，也不能制造明显重复用例。
 
-## 9. Web 自动化 DSL
+## 9. Web/API 自动化 DSL
 
 MVP 使用单独版本化的 `qa-auto.web/v1` 声明式 DSL。允许的核心动作：
 
@@ -164,18 +164,31 @@ MVP 使用单独版本化的 `qa-auto.web/v1` 声明式 DSL。允许的核心动
 
 定位优先级为语义角色与可访问名称、Label、占位符、稳定测试 ID，最后才是 CSS。DSL 不允许任意 JavaScript、Shell、文件系统写入或动态模块导入。
 
-每个步骤必须有稳定步骤 ID、超时和失败证据策略。运行器负责将 DSL 编译到内部 Playwright 调用；生成 Playwright 源码不是普通用户的必经步骤，也不是 MVP 的用户资产。
+每个步骤必须有稳定步骤 ID、超时和失败证据策略。Codex App Browser Skill 负责将冻结 DSL 映射到其 `tab.playwright` API；生成 Playwright 源码不是普通用户的必经步骤，也不是 MVP 的用户资产。
+
+API 自动化使用单独冻结的 `qa-auto.api/v1`，不扩展或改写 Web v1。它只允许：
+
+- 配置 exact Origin 内的根相对路径；
+- `GET`、`HEAD`、`POST`、`PUT`、`PATCH`、`DELETE` 固定方法；
+- JSON 或为非法 JSON 场景准备的有界 `raw_json`；
+- 固定状态码、Header 白名单和封闭式 JSON 值/类型/长度/范围/格式/排序断言；
+- 显式 `setup` 与 `verify` 阶段。
+
+API v1 不接受任意 Header、Cookie、认证值、跨 Origin URL、重定向跟随、代码、Shell 或文件写入。
+非只读方法会要求相应 Case 风险；受控状态准备可在唯一最终预览中把 `readonly` 单向提升为
+`mutating`。需要重启、清空或进程控制的前置条件不能由 Browser 执行层执行。
 
 ## 10. 浏览器运行契约
 
-- 浏览器：固定 Chromium；
-- 模式：默认 headless，可在受控诊断场景显式启用 headed；
-- 隔离：每次运行创建独立 Browser Context；
+- 执行面：仅允许 Codex App 内置浏览器；QA Auto 不包含、下载或启动独立浏览器；
+- 控制 API：只使用 Browser Skill 文档化的 `tab.playwright` 能力；
+- 隔离：每个并行分片使用独立的内置浏览器标签页/会话；
 - 认证：MVP 通过声明式登录步骤或受控 storage state 引用，不在用例文件中保存密码；
-- 证据：失败和错误至少保存截图、步骤日志和当前 URL；Trace、视频由配置决定；
+- 证据：页面失败保存截图、步骤日志和当前 URL；纯 API 失败保存有界脱敏消息，不伪造截图；
 - 结果：至少区分 `passed`、`failed`、`error`、`skipped`、`cancelled`；
-- 停止：支持可追踪取消，取消后仍生成完整的终止报告；
-- 并发：MVP 默认串行，后续仅在隔离和确定性验证通过后开放有限并发。
+- 停止：用户可直接停止/接管对应 Browser 标签页，停止后仍记录完整终止结果；
+- API：通过内置浏览器 Playwright API 执行，同一配置 Origin、禁止跨 Origin 重定向，观察结果有界且脱敏；
+- 并发：只有同一精确批次中标记为并行安全的分片可有限并发，受控状态按 wave 串行。
 
 ## 11. MCP 工具边界
 
@@ -184,7 +197,7 @@ MVP 使用单独版本化的 `qa-auto.web/v1` 声明式 DSL。允许的核心动
 1. 工作区：检查、初始化预览、初始化、状态；
 2. 配置：读取、校验、连接检查；
 3. 来源和用例：读取来源、生成预览、写入、审核状态、去重；
-4. Web 自动化：验证 DSL、发现可运行用例、执行计划预览、执行、取消、状态；
+4. Web/API 自动化：验证双 DSL、一次生成/链接、发现可运行用例、执行计划预览、Browser 观察结果提交和状态；
 5. 报告和交接：读取运行、生成报告、生成交接；
 6. PingCode Bug：读取字段、重复检查、创建预览、授权创建；
 7. 回归：候选发现、回归计划预览、授权执行、结果读取。
@@ -272,9 +285,9 @@ MVP 使用单独版本化的 `qa-auto.web/v1` 声明式 DSL。允许的核心动
 
 实现本地文档/PingCode 来源读取、来源快照、用例生成、审核状态、增量更新、去重和追踪。
 
-### Phase 4：Web DSL 与固定浏览器运行器
+### Phase 4：Web/API DSL 与 Codex App Browser 编排
 
-实现 DSL 验证、内部 Playwright 编译、固定 Chromium 生命周期、证据、取消和确定性结果。
+实现 Web/API DSL 验证、Browser Playwright 映射、exact-Origin 约束、观察结果校验、证据和确定性结果；插件不管理浏览器生命周期。
 
 ### Phase 5：执行编排、报告与交接
 
@@ -300,7 +313,7 @@ MVP 使用单独版本化的 `qa-auto.web/v1` 声明式 DSL。允许的核心动
 2. 运行初始化，得到标准目录和不含密钥的配置；
 3. 配置本机 Web 环境、公网测试环境及 PingCode 凭据别名；
 4. 指定需求文档，生成带来源追踪的用例并批准其中一部分；
-5. 运行测试，系统只加载批准用例并使用固定 Chromium；
+5. 运行测试，系统只加载批准用例并通过 Codex App Browser Playwright API 执行 Web/API 资产；
 6. 获得本地 HTML、JSON、JUnit、日志和失败截图；
 7. 预览失败对应的 PingCode Bug，确认后创建且不产生明显重复项；
 8. 在修复后指定该 Bug 执行回归，得到独立回归报告；
@@ -308,11 +321,11 @@ MVP 使用单独版本化的 `qa-auto.web/v1` 声明式 DSL。允许的核心动
 
 ## 18. 已确认决策
 
-- 只做浏览器 Web 测试，暂不做移动端和桌面端应用；
+- 只做浏览器 Web 与同源 REST API 黑盒测试，暂不做移动端和桌面端应用；
 - 测试目标支持本机浏览器环境与公网测试环境；
-- 浏览器固定为 Chromium，不在 MVP 中提供浏览器矩阵；
+- v2 仅使用 Codex App 内置浏览器，不提供本地浏览器运行时或浏览器矩阵；
 - 普通用户通过安装插件使用，无需先部署 QA Auto 源码；
-- 用例和自动化采用本地、可审核资产；Playwright 作为内部执行引擎；
+- 用例和自动化采用本地、可审核资产；Playwright 仅指 Codex App Browser 暴露的控制 API；
 - 测试报告与自动化证据保存在用户指定工作区；
 - 失败可以在确认后提交为 PingCode Bug；
 - 支持对测试人员指定的 PingCode Bug 进行本地独立回归；

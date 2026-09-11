@@ -18,13 +18,10 @@
       }
     },
     "browser": {
-      "engine": "chromium",
-      "headless": true,
+      "surface": "codex_in_app_browser",
       "default_timeout_ms": 10000,
       "evidence": {
-        "screenshot_on_failure": true,
-        "trace": "off",
-        "video": "off"
+        "screenshot_on_failure": true
       }
     },
     "safety": {

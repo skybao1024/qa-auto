@@ -27,13 +27,10 @@
       }
     },
     "browser": {
-      "engine": "chromium",
-      "headless": false,
+      "surface": "codex_in_app_browser",
       "default_timeout_ms": 15000,
       "evidence": {
-        "screenshot_on_failure": true,
-        "trace": "on_failure",
-        "video": "on_failure"
+        "screenshot_on_failure": true
       }
     },
     "safety": {

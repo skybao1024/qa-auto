@@ -19,11 +19,9 @@ SCHEMA_PATHS = {
     "config": CONTRACT_ROOT / "config.schema.json",
     "case": CONTRACT_ROOT / "case.schema.json",
     "web": CONTRACT_ROOT / "web.schema.json",
+    "api": CONTRACT_ROOT / "api.schema.json",
 }
-ADR_PATHS = [
-    next((ROOT / "docs" / "adr").glob(f"{number:04d}-*.md"))
-    for number in range(9, 14)
-]
+ADR_PATHS = sorted((ROOT / "docs" / "adr").glob("*.md"))
 ALLOWED_EFFECTS = {
     "read",
     "local_write",
@@ -151,7 +149,7 @@ def assert_catalog_invariants(catalog: dict[str, Any]) -> None:
             assert tool["scope_digest_required"] is False
 
 
-def test_exactly_three_draft_2020_12_schemas_are_valid() -> None:
+def test_exactly_four_draft_2020_12_schemas_are_valid() -> None:
     paths = sorted(CONTRACT_ROOT.glob("*.schema.json"))
     assert paths == sorted(SCHEMA_PATHS.values())
     ids: set[str] = set()
@@ -160,7 +158,7 @@ def test_exactly_three_draft_2020_12_schemas_are_valid() -> None:
         Draft202012Validator.check_schema(schema)
         assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
         ids.add(schema["$id"])
-    assert len(ids) == 3
+    assert len(ids) == 4
 
 
 @pytest.mark.parametrize(
@@ -172,6 +170,8 @@ def test_exactly_three_draft_2020_12_schemas_are_valid() -> None:
         ("case", "case-full.json"),
         ("web", "web-minimal.json"),
         ("web", "web-full.json"),
+        ("api", "api-minimal.json"),
+        ("api", "api-full.json"),
     ],
 )
 def test_minimal_and_full_examples_validate(kind: str, filename: str) -> None:
@@ -179,11 +179,11 @@ def test_minimal_and_full_examples_validate(kind: str, filename: str) -> None:
     assert validation_errors(kind, payload) == []
 
 
-def test_multiple_environments_have_exact_origins_and_fixed_chromium() -> None:
+def test_multiple_environments_have_exact_origins_and_fixed_codex_browser() -> None:
     payload = load_json(VALID_ROOT / "config-full.json")
     environments = payload["web"]["environments"]
     assert set(environments) == {"local", "staging"}
-    assert payload["web"]["browser"]["engine"] == "chromium"
+    assert payload["web"]["browser"]["surface"] == "codex_in_app_browser"
 
     for environment in environments.values():
         base = urlsplit(environment["base_url"])
@@ -210,7 +210,7 @@ def test_multiple_environments_have_exact_origins_and_fixed_chromium() -> None:
         "config-field-mapping-password.json",
         "config-absolute-path.json",
         "config-traversal-path.json",
-        "config-firefox.json",
+        "config-external-browser.json",
         "config-origin-without-port.json",
     ],
 )
@@ -250,6 +250,11 @@ def test_arbitrary_code_and_unknown_action_fixtures_fail(filename: str) -> None:
     assert validation_errors("web", payload), filename
     allowed = action_constants(load_json(SCHEMA_PATHS["web"]))
     assert payload["steps"][0]["action"] not in allowed
+
+
+@pytest.mark.parametrize("filename", ["api-authorization.json", "api-external-url.json"])
+def test_unsafe_api_fixtures_fail(filename: str) -> None:
+    assert validation_errors("api", load_json(INVALID_ROOT / filename)), filename
 
 
 def test_inline_password_fixture_fails_only_for_forbidden_property() -> None:
@@ -444,7 +449,7 @@ def test_mcp_catalog_has_unique_complete_effect_contracts() -> None:
     assert catalog["disabled_capabilities"] == [
         "pingcode_testhub_apply",
         "pingcode_bug_status_publication",
-        "pingcode_evidence_attachment_upload",
+        "pingcode_arbitrary_attachment_upload",
     ]
     assert "does not assert" in catalog["contract_note"]
 
@@ -476,8 +481,9 @@ def test_material_documents_agree_on_v2_boundaries() -> None:
     adrs = "\n".join(path.read_text(encoding="utf-8") for path in ADR_PATHS)
     combined = "\n".join((prd, plan, tools, adrs))
 
-    assert "Web-only" in plan and "浏览器 Web 测试" in prd
-    assert all("固定 Chromium" in text for text in (prd, plan, tools, adrs))
+    assert "Web/API" in plan and "浏览器 Web 与同源 REST API" in prd
+    assert all("Codex App Browser" in text for text in (prd, plan, tools, adrs))
+    assert "不包含、下载或启动独立浏览器" in prd
     assert "qa-tests/" in prd and "runs/<run-id>/" in prd
     assert all("qa-tests/runs" in text for text in (plan, tools, adrs))
     assert ".qa-auto/runs/" in plan and "v1" in plan
@@ -489,7 +495,7 @@ def test_material_documents_agree_on_v2_boundaries() -> None:
 
 
 def test_new_adrs_are_accepted_and_complete() -> None:
-    assert len(ADR_PATHS) == 5
+    assert {path.name[:4] for path in ADR_PATHS}.issuperset({"0014", "0015"})
     for path in ADR_PATHS:
         text = path.read_text(encoding="utf-8")
         assert "状态" in text and "Accepted" in text

@@ -33,7 +33,7 @@ HEADER_SECRET_PATTERN = re.compile(
     r"(?im)\b(authorization|proxy-authorization|cookie|set-cookie|x-api-key)\s*:\s*[^\r\n]+"
 )
 ASSIGNMENT_SECRET_PATTERN = re.compile(
-    r"(?i)\b(access[_-]?token|api[_-]?key|refresh[_-]?token|client[_-]?secret|"
+    r"(?i)\b(access[_-]?token|api[_-]?key|refresh[_-]?token|client[_-]?secret|token|"
     r"id[_-]?token|password|private[_-]?key|session[_-]?token)"
     r"\s*([=:])\s*([^\s&;,]+)"
 )

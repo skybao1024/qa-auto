@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 import tomllib
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
@@ -396,17 +396,7 @@ def _read_plugin_versions(
     return versions, diagnostics
 
 
-def _browser_runtime_ready() -> bool:
-    from qa_auto.web.playwright_executor import browser_runtime_ready
-
-    return browser_runtime_ready()
-
-
-def inspect_workspace(
-    context: RuntimeContext,
-    *,
-    browser_probe: Callable[[], bool] | None = None,
-) -> dict[str, object]:
+def inspect_workspace(context: RuntimeContext) -> dict[str, object]:
     versions, diagnostics = _read_plugin_versions(context)
     diagnostics = [*context.diagnostics, *diagnostics]
     config_path = context.workspace_root / "qa-auto.yaml"
@@ -469,17 +459,15 @@ def inspect_workspace(
     runtime_error_codes = {"RUNTIME_VERSION_MISMATCH", "RUNTIME_METADATA_INVALID"}
     if any(item.code in runtime_error_codes for item in diagnostics):
         state = "invalid"
-    probe = browser_probe or _browser_runtime_ready
-    browser_ready = probe()
     return {
         "workspace_root": str(context.workspace_root),
         "state": state,
         "detected_versions": versions,
         "diagnostics": [item.to_dict() for item in diagnostics],
         "roots": context.roots_dict(),
-        "browser_runtime": {
-            "status": "ready" if browser_ready else "missing",
-            "engine": "chromium",
+        "browser_surface": {
+            "status": "provided_by_codex_app",
+            "surface": "codex_in_app_browser",
             "browser_starts": 0,
         },
         "writes_performed": 0,

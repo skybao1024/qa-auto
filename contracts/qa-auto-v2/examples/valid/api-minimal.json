@@ -1,0 +1,19 @@
+{
+  "schema": "qa-auto.api/v1",
+  "version": 1,
+  "automation_id": "API-health-check",
+  "case_id": "CASE-health-check",
+  "environment": "local",
+  "steps": [
+    {
+      "step_id": "health",
+      "action": "request",
+      "phase": "verify",
+      "method": "GET",
+      "path": "/api/health",
+      "timeout_ms": 10000,
+      "failure_evidence": {"response_body": true},
+      "assertions": [{"type": "status_equals", "value": 200}]
+    }
+  ]
+}

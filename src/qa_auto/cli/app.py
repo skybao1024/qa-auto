@@ -5,7 +5,6 @@ import json
 import os
 import platform
 import re
-import subprocess
 import sys
 import tempfile
 import zipfile
@@ -105,51 +104,6 @@ LocalSetupError = (
     | RuntimeRootError
     | WorkspaceSetupError
 )
-
-
-@app.command("browser-runtime-install", hidden=True)
-def browser_runtime_install() -> None:
-    """Install the Playwright-pinned Chromium runtime inside the managed tool environment."""
-    environment = os.environ.copy()
-    environment["PLAYWRIGHT_BROWSERS_PATH"] = "0"
-    try:
-        completed = subprocess.run(
-            [sys.executable, "-m", "playwright", "install", "chromium"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=900,
-            env=environment,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        _json_output(
-            {
-                "ok": False,
-                "code": "BROWSER_RUNTIME_INSTALL_FAILED",
-                "message": f"Chromium runtime preparation did not complete: {type(exc).__name__}",
-            },
-            error=True,
-        )
-        raise typer.Exit(code=1) from None
-    if completed.returncode != 0:
-        _json_output(
-            {
-                "ok": False,
-                "code": "BROWSER_RUNTIME_INSTALL_FAILED",
-                "message": (
-                    f"Chromium runtime preparation exited with status {completed.returncode}"
-                ),
-            },
-            error=True,
-        )
-        raise typer.Exit(code=1)
-    _json_output(
-        {
-            "ok": True,
-            "browser": "chromium",
-            "playwright_browsers_path": "managed-runtime",
-        }
-    )
 
 
 def _json_output(payload: object, *, error: bool = False) -> None:

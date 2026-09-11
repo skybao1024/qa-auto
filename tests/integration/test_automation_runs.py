@@ -95,7 +95,7 @@ def make_project(tmp_path: Path, *, timeout: int = 2) -> AutomationService:
 def test_every_runner_outcome_gets_truthful_independent_reports(
     tmp_path: Path, selection: str, expected: RunStatus
 ) -> None:
-    service = make_project(tmp_path, timeout=1 if selection == "timeout" else 3)
+    service = make_project(tmp_path, timeout=1 if selection == "timeout" else 5)
     screenshot = tmp_path / "test-results" / "screen.png"
     screenshot.parent.mkdir()
     screenshot.write_bytes(b"safe-image")

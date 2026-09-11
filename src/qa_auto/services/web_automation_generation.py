@@ -10,11 +10,17 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from qa_auto.api.validation import (
+    ApiAutomationService,
+    ApiValidationResult,
+    required_api_risk,
+)
+from qa_auto.automation_registry import AutomationRegistry, AutomationValidationResult
 from qa_auto.cases.v2_models import CaseV2
 from qa_auto.config_v2 import ConfigV2Error, select_environment
 from qa_auto.runtime import RuntimeContext
 from qa_auto.services.case_lifecycle import CaseLifecycleError, load_case_index
-from qa_auto.web.validation import MAX_AUTOMATION_BYTES, WebAutomationService
+from qa_auto.web.validation import MAX_AUTOMATION_BYTES
 
 MAX_GENERATION_PROPOSALS = 200
 MAX_PREVIEWS = 128
@@ -96,11 +102,18 @@ def _automation_bytes(value: dict[str, object]) -> bytes:
     ).encode("utf-8") + b"\n"
 
 
-def _with_automation_ref(case: CaseV2, reference: str, now: datetime) -> CaseV2:
+def _with_automation_ref(
+    case: CaseV2,
+    reference: str,
+    now: datetime,
+    *,
+    risk: str | None = None,
+) -> CaseV2:
     metadata = case.metadata.model_copy(update={"updated_at": now})
-    updated = case.model_copy(
-        update={"automation_ref": reference, "metadata": metadata}
-    )
+    updates: dict[str, object] = {"automation_ref": reference, "metadata": metadata}
+    if risk is not None:
+        updates["risk"] = risk
+    updated = case.model_copy(update=updates)
     payload = updated.model_dump(mode="json", exclude_none=True, by_alias=True)
     payload.pop("metadata", None)
     fingerprint = _hash(payload)
@@ -171,7 +184,7 @@ def _restore_file(path: Path, content: bytes) -> None:
         staged.unlink(missing_ok=True)
 
 
-class WebAutomationGenerationService:
+class AutomationGenerationService:
     def __init__(self, context: RuntimeContext) -> None:
         self.context = context
 
@@ -203,7 +216,8 @@ class WebAutomationGenerationService:
                 recovery="repair the reviewed local cases and retry",
             ) from exc
         automation_root = _safe_automation_root(self.context)
-        validator = WebAutomationService(self.context)
+        validator = AutomationRegistry(self.context)
+        api_validator = ApiAutomationService(self.context)
         now = datetime.now(UTC)
         items: list[_GenerationItem] = []
         conflicts: list[dict[str, object]] = []
@@ -224,7 +238,7 @@ class WebAutomationGenerationService:
                 raise WebAutomationGenerationError(
                     "VALIDATION_FAILED",
                     "every automation proposal must be an object",
-                    recovery="provide one structured Web v1 object per case",
+                    recovery="provide one structured Web v1 or API v1 object per case",
                 )
             case_id = frozen.get("case_id")
             automation_id = frozen.get("automation_id")
@@ -262,7 +276,21 @@ class WebAutomationGenerationService:
                 conflicts.append({"case_id": case_id, "reason": "environment_mismatch"})
                 continue
 
-            validation = validator.validate(frozen)
+            schema = frozen.get("schema")
+            lane = "api" if schema == "qa-auto.api/v1" else "web"
+            target_risk = case.risk
+            validation: ApiValidationResult | AutomationValidationResult
+            if lane == "api":
+                required_risk = required_api_risk(frozen)
+                risk_order = {"readonly": 0, "mutating": 1, "destructive": 2}
+                if risk_order[required_risk] > risk_order[target_risk]:
+                    target_risk = required_risk
+                validation = api_validator.validate(
+                    frozen,
+                    case_risk=target_risk,
+                )
+            else:
+                validation = validator.validate(frozen)
             if not validation.valid:
                 conflicts.append(
                     {
@@ -275,7 +303,8 @@ class WebAutomationGenerationService:
                 )
                 continue
 
-            relative = f"qa-tests/automation/{case_id.casefold()}.web.json"
+            suffix = "api" if lane == "api" else "web"
+            relative = f"qa-tests/automation/{case_id.casefold()}.{suffix}.json"
             if relative in seen_targets:
                 raise WebAutomationGenerationError(
                     "VALIDATION_FAILED",
@@ -283,7 +312,7 @@ class WebAutomationGenerationService:
                     recovery="use stable case IDs that remain unique when case-folded",
                 )
             seen_targets.add(relative)
-            target = automation_root / f"{case_id.casefold()}.web.json"
+            target = automation_root / f"{case_id.casefold()}.{suffix}.json"
             observed_automation = _file_hash(target)
             if observed_automation != "absent":
                 conflicts.append({"case_id": case_id, "reason": "automation_target_exists"})
@@ -292,7 +321,12 @@ class WebAutomationGenerationService:
             if len(encoded) > MAX_AUTOMATION_BYTES:
                 conflicts.append({"case_id": case_id, "reason": "automation_too_large"})
                 continue
-            updated_case = _with_automation_ref(case, relative, now)
+            updated_case = _with_automation_ref(
+                case,
+                relative,
+                now,
+                risk=target_risk,
+            )
             raw_steps = frozen.get("steps")
             actions = (
                 [
@@ -303,10 +337,16 @@ class WebAutomationGenerationService:
                 if isinstance(raw_steps, list)
                 else []
             )
-            summary = {
+            summary: dict[str, object] = {
                 "case_id": case_id,
                 "title": case.title,
-                "risk": case.risk,
+                "lane": lane,
+                "risk": target_risk,
+                "risk_change": (
+                    {"from": case.risk, "to": target_risk}
+                    if target_risk != case.risk
+                    else None
+                ),
                 "step_count": len(actions),
                 "actions": actions,
             }
@@ -327,7 +367,7 @@ class WebAutomationGenerationService:
         conflicts.sort(key=lambda item: str(item.get("case_id") or ""))
         observed_config = _file_hash(self.context.workspace_root / "qa-auto.yaml")
         scope = {
-            "operation": "web_automation_generation_v1",
+            "operation": "automation_generation_v1",
             "workspace_root": str(self.context.workspace_root),
             "environment": environment,
             "observed_config": observed_config,
@@ -349,7 +389,7 @@ class WebAutomationGenerationService:
         }
         digest = _hash(scope)
         preview: dict[str, object] = {
-            "preview_id": f"web-automation-generation-{digest}",
+            "preview_id": f"automation-generation-{digest}",
             "scope_digest": f"sha256:{digest}",
             "environment": environment,
             "cases": [item.summary for item in items],
@@ -400,7 +440,7 @@ class WebAutomationGenerationService:
         if _file_hash(self.context.workspace_root / "qa-auto.yaml") != plan.observed_config:
             raise WebAutomationGenerationError(
                 "SCOPE_MISMATCH",
-                "the Web environment configuration changed after preview",
+                "the environment configuration changed after preview",
                 recovery="discard the stale scope and generate a fresh preview",
             )
         for item in plan.items:
@@ -503,7 +543,7 @@ class WebAutomationGenerationService:
         linked = [item.case_id for item in plan.items]
         return {
             "operation_id": (
-                "web-automation-generation-"
+                "automation-generation-"
                 f"{scope_digest.removeprefix('sha256:')}"
             ),
             "scope_digest": scope_digest,
@@ -512,3 +552,8 @@ class WebAutomationGenerationService:
             "generated_count": len(linked),
             "browser_execution": "not_started",
         }
+
+
+# Backward-compatible import used by existing MCP and callers. The service now accepts
+# both frozen Web v1 and API v1 proposals in one final-confirmation batch.
+WebAutomationGenerationService = AutomationGenerationService

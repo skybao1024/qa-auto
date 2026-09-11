@@ -16,7 +16,6 @@ dependencies = [
   "keyring>=25,<26",
   "mcp>=1.13,<2",
   "Pillow>=12.3,<13",
-  "playwright>=1.61,<1.62",
   "pydantic>=2.11,<3",
   "pydantic-settings>=2.10,<3",
   "PyYAML>=6.0,<7",

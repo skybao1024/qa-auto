@@ -127,13 +127,10 @@
     "browser": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["engine", "headless", "default_timeout_ms", "evidence"],
+      "required": ["surface", "default_timeout_ms", "evidence"],
       "properties": {
-        "engine": {
-          "const": "chromium"
-        },
-        "headless": {
-          "type": "boolean"
+        "surface": {
+          "const": "codex_in_app_browser"
         },
         "default_timeout_ms": {
           "type": "integer",
@@ -143,16 +140,10 @@
         "evidence": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["screenshot_on_failure", "trace", "video"],
+          "required": ["screenshot_on_failure"],
           "properties": {
             "screenshot_on_failure": {
               "const": true
-            },
-            "trace": {
-              "enum": ["off", "on_failure"]
-            },
-            "video": {
-              "enum": ["off", "on_failure"]
             }
           }
         }

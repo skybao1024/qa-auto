@@ -32,7 +32,7 @@ uv run --offline qa-auto verify-plugin-package \
 - Python 3.12 或更高版本；
 - `uv` 可执行且依赖缓存/网络策略由团队管理员明确管理；
 - 支持本地或仓库 marketplace 的当前 Codex/ChatGPT desktop；
-- Codex App bundled Browser capability 已启用，用于默认可见测试体验；QA Auto 不声明格式不支持的插件间依赖，也不会静默回退到 headless；
+- Codex App bundled Browser capability 已启用，作为 v2 唯一测试执行面；QA Auto 不声明格式不支持的插件间依赖，也不会回退到本地浏览器运行时；
 - 可用的 OS Keychain；
 - 团队管理员提供的 marketplace 名称，不在聊天中提供任何凭据。
 
@@ -99,7 +99,7 @@ qa-auto configure --workspace-root .
 | 命令菜单仍是旧入口或少于 6 项 | 检查安装输出 `skill_discovery` 的入口数、版本路径和解析错误，并从 Desktop 日志确认 App Server 启动时间是否早于插件安装 | 若新鲜发现数据已是 6 项，从应用菜单退出或按 `Command-Q` 结束驻留进程后再打开；只关窗口无效，不要重复覆盖安装 |
 | MCP 启动失败或找不到 `qa-auto-mcp` | 对分发目录运行 `smoke-codex-plugin`，检查安装结果中的 `runtime_executable`、Python 版本和 package checksum | 重新运行精确安装以准备锁定运行时；若仅桌面工具面未刷新，完全退出并重新打开 Codex desktop；不要把凭据写入环境诊断 |
 | `package-check` 报秘密/敏感文件 | 查看 finding 中的相对文件名，不打印文件内容 | 从分发集合移除 `.env`、Key、Cookie、SQLite、缓存或实际凭据，再重建 |
-| Run Automation 提示可见 Browser 不可用 | 检查 Codex App bundled Browser capability 是否已启用，并在重启后新建任务确认 `browser:control-in-app-browser` 可用 | 启用或修复 Browser；不要静默切换后台。只有测试人员明确要求无人值守时才选择 managed Chromium |
+| Run Automation 提示可见 Browser 不可用 | 检查 Codex App bundled Browser capability 是否已启用，并在重启后新建任务确认 `browser:control-in-app-browser` 可用 | 启用或修复 Browser；不要切换到系统浏览器、本地运行时或 Shell |
 | checksum 或恢复失败 | 对比 `PACKAGE-CHECKSUMS.json` 与当前包，不执行其中代码 | 丢弃损坏副本，从受控来源重新取得同版本包 |
 | `doctor` 报 Keychain 不可用 | 检查 OS Keychain backend，不请求用户在聊天中提供秘密 | 修复 Keychain 后在本地隐藏输入重新连接 |
 | TestHub 库为 0 / 未配置 `test_library_id` | 这是当前已知边界，不是安装故障 | 继续禁用 TestHub 写入；Bug 创建不依赖 TestHub |

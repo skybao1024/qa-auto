@@ -78,7 +78,7 @@
       "confirmation": "none",
       "preview_partner": null,
       "scope_digest_required": false,
-      "input": {"responsibility": "Validate config v2 paths, exact Origins, fixed Chromium and secret aliases.", "required_fields": ["workspace_root", "config"], "optional_fields": []},
+      "input": {"responsibility": "Validate config v2 paths, exact Origins, fixed Codex App Browser surface and secret aliases.", "required_fields": ["workspace_root", "config"], "optional_fields": []},
       "output": {"responsibility": "Return validity, normalized non-secret values and stable validation issues.", "stable_fields": ["valid", "normalized", "issues"]},
       "errors": ["VALIDATION_FAILED", "VERSION_UNSUPPORTED", "ORIGIN_DENIED", "SECRET_VALUE_FORBIDDEN"]
     },
@@ -107,6 +107,32 @@
       "input": {"responsibility": "Read one supported local document or PingCode requirement as untrusted source data.", "required_fields": ["workspace_root", "source"], "optional_fields": ["section"]},
       "output": {"responsibility": "Return normalized content, source identity, fingerprint and trust marker.", "stable_fields": ["source_id", "source_type", "content", "fingerprint", "trust"]},
       "errors": ["VALIDATION_FAILED", "RESOURCE_NOT_FOUND", "PERMISSION_DENIED", "UNSUPPORTED_SOURCE"]
+    },
+    {
+      "name": "preview_case_bundle",
+      "group": "sources_cases",
+      "stability": "target_v2_contract",
+      "implementation_phase": 3,
+      "effect": "read",
+      "confirmation": "none",
+      "preview_partner": null,
+      "scope_digest_required": false,
+      "input": {"responsibility": "Generate, diff, approve-plan, deduplicate and risk-isolate one complete final Case v2 candidate set without writing files.", "required_fields": ["workspace_root", "source_id"], "optional_fields": ["case_ids", "generation_policy", "max_parallel_shards", "target_cases_per_shard"]},
+      "output": {"responsibility": "Return the complete final candidates, source coverage summary, create/update/approve/unchanged decisions, conflicts, duplicate groups, stable execution shards and one exact scope.", "stable_fields": ["preview_id", "scope_digest", "generation_summary", "candidates", "creates", "updates", "approvals", "unchanged", "conflicts", "duplicate_groups", "execution_plan", "ready", "confirmation_required"]},
+      "errors": ["VALIDATION_FAILED", "SOURCE_CHANGED", "GENERATION_FAILED", "CASE_CONFLICT"]
+    },
+    {
+      "name": "apply_case_bundle",
+      "group": "sources_cases",
+      "stability": "target_v2_contract",
+      "implementation_phase": 3,
+      "effect": "local_write",
+      "confirmation": "exact_scope",
+      "preview_partner": "preview_case_bundle",
+      "scope_digest_required": true,
+      "input": {"responsibility": "After one final business confirmation, persist and directly approve only the unchanged complete candidate set.", "required_fields": ["workspace_root", "preview_id", "scope_digest", "confirmed"], "optional_fields": []},
+      "output": {"responsibility": "Return operation identity plus exact created, updated, approved, unchanged and conflicted case IDs, source coverage summary and the adopted execution shard plan.", "stable_fields": ["operation_id", "scope_digest", "generation_summary", "created", "updated", "approved", "unchanged", "execution_plan", "conflicts"]},
+      "errors": ["AUTHORIZATION_REQUIRED", "SCOPE_MISMATCH", "SOURCE_CHANGED", "CASE_CONFLICT", "LOCAL_WRITE_FAILED"]
     },
     {
       "name": "preview_case_generation",
@@ -187,6 +213,45 @@
       "errors": ["VALIDATION_FAILED", "VERSION_UNSUPPORTED", "ACTION_FORBIDDEN", "ORIGIN_DENIED"]
     },
     {
+      "name": "validate_api_automation",
+      "group": "web",
+      "stability": "target_v2_contract",
+      "implementation_phase": 5,
+      "effect": "read",
+      "confirmation": "none",
+      "preview_partner": null,
+      "scope_digest_required": false,
+      "input": {"responsibility": "Validate qa-auto.api/v1 exact-Origin requests, assertions, approved case risk and controlled-state setup without performing a request.", "required_fields": ["workspace_root", "automation"], "optional_fields": []},
+      "output": {"responsibility": "Return validity, resolved case/environment, required risk and stable issues.", "stable_fields": ["valid", "case_id", "environment", "required_risk", "issues"]},
+      "errors": ["VALIDATION_FAILED", "VERSION_UNSUPPORTED", "ACTION_FORBIDDEN", "ORIGIN_DENIED", "RISK_DENIED", "STATE_SETUP_REQUIRED"]
+    },
+    {
+      "name": "preview_automation_generation",
+      "group": "web",
+      "stability": "target_v2_contract",
+      "implementation_phase": 5,
+      "effect": "read",
+      "confirmation": "none",
+      "preview_partner": null,
+      "scope_digest_required": false,
+      "input": {"responsibility": "Validate one mixed Web v1/API v1 proposal batch for approved cases, including automatic risk escalation required by explicit API setup, without writing or executing.", "required_fields": ["workspace_root", "environment", "proposals"], "optional_fields": []},
+      "output": {"responsibility": "Return one reviewable lane/risk/action summary, stable conflicts and exact final-confirmation scope.", "stable_fields": ["preview_id", "scope_digest", "environment", "cases", "conflicts", "ready", "browser_execution", "local_write"]},
+      "errors": ["VALIDATION_FAILED", "ENVIRONMENT_NOT_FOUND", "CASE_INDEX_UNAVAILABLE", "AUTOMATION_CONFLICT"]
+    },
+    {
+      "name": "apply_automation_generation",
+      "group": "web",
+      "stability": "target_v2_contract",
+      "implementation_phase": 5,
+      "effect": "local_write",
+      "confirmation": "exact_scope",
+      "preview_partner": "preview_automation_generation",
+      "scope_digest_required": true,
+      "input": {"responsibility": "After one final confirmation, atomically persist only the unchanged mixed Web/API proposal batch, link approved cases and apply displayed risk escalations.", "required_fields": ["workspace_root", "preview_id", "scope_digest", "confirmed"], "optional_fields": []},
+      "output": {"responsibility": "Return operation identity, environment and linked case IDs while keeping generated paths internal.", "stable_fields": ["operation_id", "scope_digest", "environment", "linked", "generated_count", "browser_execution"]},
+      "errors": ["AUTHORIZATION_REQUIRED", "SCOPE_MISMATCH", "AUTOMATION_CONFLICT", "LOCAL_WRITE_FAILED"]
+    },
+    {
       "name": "preview_web_automation_generation",
       "group": "web",
       "stability": "target_v2_contract",
@@ -221,7 +286,7 @@
       "confirmation": "none",
       "preview_partner": null,
       "scope_digest_required": false,
-      "input": {"responsibility": "Find approved cases with valid Web automation for one configured environment.", "required_fields": ["workspace_root", "environment"], "optional_fields": ["tags", "priorities", "case_ids"]},
+      "input": {"responsibility": "Find approved cases with valid Web v1 or API v1 automation for one configured exact-Origin environment.", "required_fields": ["workspace_root", "environment"], "optional_fields": ["tags", "priorities", "case_ids"]},
       "output": {"responsibility": "Return selected/excluded case IDs with deterministic reasons.", "stable_fields": ["selected", "excluded", "filters"]},
       "errors": ["VALIDATION_FAILED", "ENVIRONMENT_NOT_FOUND", "CASE_INDEX_UNAVAILABLE"]
     },
@@ -234,9 +299,35 @@
       "confirmation": "none",
       "preview_partner": null,
       "scope_digest_required": false,
-      "input": {"responsibility": "Build an immutable run plan from exact approved cases, environment, Origins, risks and one selected execution surface; the tester-facing default is the visible Codex in-app Browser.", "required_fields": ["workspace_root", "environment"], "optional_fields": ["tags", "priorities", "case_ids", "execution_surface"]},
+      "input": {"responsibility": "Build an immutable run plan from exact approved cases, environment, Origins and risks for the fixed Codex App Browser execution surface.", "required_fields": ["workspace_root", "environment"], "optional_fields": ["tags", "priorities", "case_ids", "execution_surface"]},
       "output": {"responsibility": "Return plan, risk aggregation, execution surface, allowed Origins, preview ID and scope digest.", "stable_fields": ["preview_id", "scope_digest", "case_ids", "environment", "origins", "risk", "execution_surface"]},
       "errors": ["VALIDATION_FAILED", "NO_RUNNABLE_CASES", "ORIGIN_DENIED", "RISK_DENIED"]
+    },
+    {
+      "name": "preview_web_run_batch",
+      "group": "web",
+      "stability": "target_v2_contract",
+      "implementation_phase": 5,
+      "effect": "read",
+      "confirmation": "none",
+      "preview_partner": null,
+      "scope_digest_required": false,
+      "input": {"responsibility": "Build one immutable Codex App Browser Web/API batch from exact approved runnable cases, bounded parallel shards and ordered serial waves.", "required_fields": ["workspace_root", "environment"], "optional_fields": ["tags", "priorities", "case_ids", "max_parallel_shards", "target_cases_per_shard", "execution_surface"]},
+      "output": {"responsibility": "Return one batch scope, selected/excluded cases and exact child shard scopes without controlling a Browser tab.", "stable_fields": ["preview_id", "scope_digest", "batch_id", "environment", "execution_surface", "case_ids", "execution_plan", "excluded", "expires_at", "authorization_required", "browser_execution"]},
+      "errors": ["VALIDATION_FAILED", "NO_RUNNABLE_CASES", "CASE_INDEX_UNAVAILABLE", "ORIGIN_DENIED", "RISK_DENIED"]
+    },
+    {
+      "name": "execute_web_run_batch",
+      "group": "web",
+      "stability": "target_v2_contract",
+      "implementation_phase": 5,
+      "effect": "browser_mutation",
+      "confirmation": "exact_scope",
+      "preview_partner": "preview_web_run_batch",
+      "scope_digest_required": true,
+      "input": {"responsibility": "Validate and commit exact terminal observations produced through the Codex App Browser for every unchanged Web/API shard, then create one aggregate parent result.", "required_fields": ["workspace_root", "preview_id", "scope_digest", "confirmed", "observed_shards"], "optional_fields": []},
+      "output": {"responsibility": "Return the parent run, truthful aggregate totals and child shard run identities for one existing report workflow.", "stable_fields": ["operation_id", "run_id", "scope_digest", "status", "totals", "run_dir", "batch_id", "child_runs"]},
+      "errors": ["AUTHORIZATION_REQUIRED", "SCOPE_MISMATCH", "VALIDATION_FAILED", "BATCH_EXECUTION_FAILED", "REPORT_INCOMPLETE"]
     },
     {
       "name": "execute_web_run",
@@ -247,9 +338,9 @@
       "confirmation": "exact_scope",
       "preview_partner": "preview_web_run",
       "scope_digest_required": true,
-      "input": {"responsibility": "Record strict ordered observations and direct bounded failure screenshot envelopes from the exact unchanged visible Codex Browser run, or execute the explicitly selected unattended managed Chromium plan, under bounded authorization.", "required_fields": ["workspace_root", "preview_id", "scope_digest", "confirmed"], "optional_fields": ["authorization_expires_at", "execution_surface", "observed_outcome"]},
+      "input": {"responsibility": "Record strict ordered observations and direct bounded failure screenshot envelopes from the exact unchanged Codex App Browser Web/API run under bounded authorization; never start or download a browser.", "required_fields": ["workspace_root", "preview_id", "scope_digest", "confirmed", "observed_outcome"], "optional_fields": ["authorization_expires_at", "execution_surface"]},
       "output": {"responsibility": "Return run identity, lifecycle state and local report location without rewriting raw truth.", "stable_fields": ["operation_id", "run_id", "scope_digest", "status", "run_dir"]},
-      "errors": ["AUTHORIZATION_REQUIRED", "SCOPE_MISMATCH", "ORIGIN_DENIED", "RISK_DENIED", "BROWSER_UNAVAILABLE", "RUN_IN_PROGRESS", "VALIDATION_FAILED", "REPORT_INCOMPLETE"]
+      "errors": ["AUTHORIZATION_REQUIRED", "SCOPE_MISMATCH", "ORIGIN_DENIED", "RISK_DENIED", "VALIDATION_FAILED", "REPORT_INCOMPLETE"]
     },
     {
       "name": "get_web_run",
@@ -263,32 +354,6 @@
       "input": {"responsibility": "Read one local Web run and immutable raw result references.", "required_fields": ["workspace_root", "run_id"], "optional_fields": []},
       "output": {"responsibility": "Return run state, totals, raw result path and report/evidence references.", "stable_fields": ["run_id", "status", "totals", "raw_results", "reports", "evidence"]},
       "errors": ["VALIDATION_FAILED", "RUN_NOT_FOUND", "REPORT_INCOMPLETE"]
-    },
-    {
-      "name": "preview_web_run_cancel",
-      "group": "web",
-      "stability": "target_v2_contract",
-      "implementation_phase": 4,
-      "effect": "read",
-      "confirmation": "none",
-      "preview_partner": null,
-      "scope_digest_required": false,
-      "input": {"responsibility": "Inspect a running operation and plan cancellation without signaling it.", "required_fields": ["workspace_root", "run_id"], "optional_fields": []},
-      "output": {"responsibility": "Return cancellability, operation identity, preview ID and scope digest.", "stable_fields": ["preview_id", "scope_digest", "run_id", "cancellable"]},
-      "errors": ["RUN_NOT_FOUND", "RUN_NOT_CANCELLABLE", "VALIDATION_FAILED"]
-    },
-    {
-      "name": "cancel_web_run",
-      "group": "web",
-      "stability": "target_v2_contract",
-      "implementation_phase": 4,
-      "effect": "local_write",
-      "confirmation": "exact_scope",
-      "preview_partner": "preview_web_run_cancel",
-      "scope_digest_required": true,
-      "input": {"responsibility": "Signal only the exact running operation named by the cancellation preview.", "required_fields": ["workspace_root", "preview_id", "scope_digest", "confirmed"], "optional_fields": []},
-      "output": {"responsibility": "Return cancellation operation and final-report continuation state.", "stable_fields": ["operation_id", "run_id", "status", "report_pending"]},
-      "errors": ["AUTHORIZATION_REQUIRED", "SCOPE_MISMATCH", "RUN_NOT_CANCELLABLE", "CANCEL_FAILED"]
     },
     {
       "name": "get_run_report",

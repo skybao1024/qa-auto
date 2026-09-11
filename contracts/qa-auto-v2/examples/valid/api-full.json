@@ -1,0 +1,48 @@
+{
+  "schema": "qa-auto.api/v1",
+  "version": 1,
+  "automation_id": "API-feedback-state",
+  "case_id": "CASE-feedback-state",
+  "environment": "local",
+  "steps": [
+    {
+      "step_id": "seed",
+      "action": "request",
+      "phase": "setup",
+      "method": "POST",
+      "path": "/api/feedback",
+      "query": {"source": "qa"},
+      "json": {
+        "name": "QA",
+        "category": "product",
+        "rating": 5,
+        "message": "declarative API test"
+      },
+      "timeout_ms": 10000,
+      "failure_evidence": {"response_body": true},
+      "assertions": [
+        {"type": "status_equals", "value": 201},
+        {"type": "header_contains", "name": "content-type", "value": "application/json"},
+        {"type": "json_exists", "path": "/item/id"},
+        {"type": "json_absent", "path": "/item/email"},
+        {"type": "json_format", "path": "/item/id", "format": "uuid"}
+      ]
+    },
+    {
+      "step_id": "verify",
+      "action": "request",
+      "phase": "verify",
+      "method": "GET",
+      "path": "/api/feedback",
+      "timeout_ms": 10000,
+      "failure_evidence": {"response_body": true},
+      "assertions": [
+        {"type": "status_equals", "value": 200},
+        {"type": "json_type", "path": "/items", "value": "array"},
+        {"type": "json_length", "path": "/items", "minimum": 1, "maximum": 10},
+        {"type": "json_number", "path": "/total", "minimum": 1},
+        {"type": "json_ordered_by", "path": "/items", "field": "createdAt", "direction": "descending"}
+      ]
+    }
+  ]
+}

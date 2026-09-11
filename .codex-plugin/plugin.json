@@ -1,6 +1,6 @@
 {
   "name": "qa-auto",
-  "version": "0.1.0+codex.20260817072314",
+  "version": "0.1.0+codex.20260821010808",
   "description": "Generate reviewable test cases, run approved tests visibly, and submit complete PingCode Bugs with failure screenshots.",
   "author": {
     "name": "QA Auto Team"
@@ -10,7 +10,6 @@
     "qa",
     "testing",
     "pingcode",
-    "playwright",
     "pytest"
   ],
   "skills": "./skills/",
@@ -18,7 +17,7 @@
   "interface": {
     "displayName": "QA Auto",
     "shortDescription": "Run visible QA and submit complete PingCode Bugs.",
-    "longDescription": "QA Auto turns local requirement documents in the current project into reviewable test cases, runs approved Web tests visibly in the Codex App Browser by default with live progress and tester takeover, and reports truthful per-case outcomes. Its combined workflow prepares complete deduplicated PingCode Bugs with exact failure screenshots and requests one informed exact-batch approval before sending sensitive evidence; its test-only workflow never writes PingCode. Explicit unattended runs use managed Chromium. PingCode is used only for defect submission and regression. Internal setup files, protocol identifiers, and exact-scope safeguards stay behind the workflow unless technical diagnostics are requested.",
+    "longDescription": "QA Auto turns local requirement documents in the current project into reviewable test cases, runs approved Web and API tests through the Codex App Browser with live progress and tester takeover, and reports truthful per-case outcomes. The plugin never downloads, launches, or owns a separate browser runtime. Its combined workflow prepares complete deduplicated PingCode Bugs with exact failure screenshots and requests one informed exact-batch approval before sending sensitive evidence; its test-only workflow never writes PingCode. PingCode is used only for defect submission and regression. Internal setup files, protocol identifiers, and exact-scope safeguards stay behind the workflow unless technical diagnostics are requested.",
     "developerName": "QA Auto Team",
     "category": "Developer Tools",
     "capabilities": [

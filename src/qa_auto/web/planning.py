@@ -11,20 +11,26 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal, cast
 
+from qa_auto.automation_registry import (
+    AutomationRegistry,
+    AutomationRegistryError,
+    automation_lane,
+)
 from qa_auto.cases.v2_models import CaseV2
 from qa_auto.config_v2 import ConfigV2Error, load_config_model, select_environment
 from qa_auto.runtime import RuntimeContext
 from qa_auto.services.case_lifecycle import CaseLifecycleError, load_case_index
 from qa_auto.web.readiness import missing_automation_reasons
-from qa_auto.web.validation import WebAutomationError, WebAutomationService
 
 MAX_PREVIEWS = 128
 PREVIEW_LIFETIME = timedelta(minutes=15)
 SAFE_CASE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$")
 SAFE_TAG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+SAFE_BATCH_ID = re.compile(r"^web-batch-[A-Za-z0-9][A-Za-z0-9._-]{7,119}$")
+SAFE_SHARD_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$")
 Priorities = Literal["P0", "P1", "P2", "P3"]
 Risk = Literal["readonly", "mutating", "destructive"]
-WebExecutionSurface = Literal["codex_in_app_browser", "managed_chromium"]
+WebExecutionSurface = Literal["codex_in_app_browser"]
 PlanningErrorCode = Literal[
     "VALIDATION_FAILED",
     "ENVIRONMENT_NOT_FOUND",
@@ -52,6 +58,7 @@ class _RunnableCase:
     automation_path: str
     automation_hash: str
     step_count: int
+    lane: Literal["web", "api"]
 
 
 @dataclass(frozen=True)
@@ -157,7 +164,7 @@ class WebRunPlanningService:
     ) -> None:
         self.context = context
         self.clock = clock or (lambda: datetime.now(UTC))
-        self.automations = WebAutomationService(context)
+        self.automations = AutomationRegistry(context)
 
     def _discover_records(
         self,
@@ -227,7 +234,7 @@ class WebRunPlanningService:
             assert case.automation_ref is not None
             try:
                 validation = self.automations.validate(case.automation_ref)
-            except WebAutomationError:
+            except AutomationRegistryError:
                 validation = None
             if validation is None or not validation.valid:
                 excluded.append({"case_id": case_id, "reasons": ["automation_invalid"]})
@@ -245,6 +252,7 @@ class WebRunPlanningService:
                     automation_path=case.automation_ref,
                     automation_hash=_file_hash(automation_path),
                     step_count=len(compiled.instructions),
+                    lane=automation_lane(compiled),
                 )
             )
         filters: dict[str, object] = {
@@ -282,13 +290,34 @@ class WebRunPlanningService:
         tags: list[str] | None = None,
         priorities: list[str] | None = None,
         case_ids: list[str] | None = None,
-        execution_surface: WebExecutionSurface = "managed_chromium",
+        execution_surface: WebExecutionSurface = "codex_in_app_browser",
+        batch_id: str | None = None,
+        shard_id: str | None = None,
+        batch_max_parallel: int | None = None,
+        parallel_safe: bool = False,
     ) -> dict[str, object]:
-        if execution_surface not in {"codex_in_app_browser", "managed_chromium"}:
+        if execution_surface != "codex_in_app_browser":
             raise WebRunPlanningError(
                 "VALIDATION_FAILED",
                 "the requested Web execution surface is unsupported",
-                recovery="choose the visible Codex Browser or managed Chromium",
+                recovery="use the Codex App in-app Browser execution surface",
+            )
+        batch_values_present = any(
+            value is not None for value in (batch_id, shard_id, batch_max_parallel)
+        ) or parallel_safe
+        if batch_values_present and (
+            batch_id is None
+            or SAFE_BATCH_ID.fullmatch(batch_id) is None
+            or shard_id is None
+            or SAFE_SHARD_ID.fullmatch(shard_id) is None
+            or isinstance(batch_max_parallel, bool)
+            or not isinstance(batch_max_parallel, int)
+            or not 1 <= batch_max_parallel <= 16
+        ):
+            raise WebRunPlanningError(
+                "VALIDATION_FAILED",
+                "the internal sharded run binding is incomplete or unsupported",
+                recovery="generate a fresh Codex App Browser batch preview",
             )
         config_path = self.context.workspace_root / "qa-auto.yaml"
         observed_config = _file_hash(config_path)
@@ -316,7 +345,7 @@ class WebRunPlanningService:
         ):
             raise WebRunPlanningError(
                 "VALIDATION_FAILED",
-                "config, Case v2, or Web v1 assets changed while the preview was built",
+                "config, Case v2, or automation assets changed while the preview was built",
                 recovery="generate a fresh preview from a stable workspace snapshot",
             )
         if not selected:
@@ -388,11 +417,22 @@ class WebRunPlanningService:
                     "automation_ref": item.automation_path,
                     "automation_hash": item.automation_hash,
                     "step_count": item.step_count,
+                    "lane": item.lane,
                 }
                 for item in selected
             ],
             "browser": config.web.browser.model_dump(mode="json"),
             "observations": list(observations),
+            "batch": (
+                {
+                    "batch_id": batch_id,
+                    "shard_id": shard_id,
+                    "max_parallel": batch_max_parallel,
+                    "parallel_safe": parallel_safe,
+                }
+                if batch_values_present
+                else None
+            ),
         }
         digest = _hash(scope)
         preview_id = f"web-run-{digest}"

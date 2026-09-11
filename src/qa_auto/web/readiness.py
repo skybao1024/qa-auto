@@ -43,7 +43,7 @@ _CONTROLLED_STATE_PRECONDITION = re.compile(
 
 
 def missing_automation_reasons(case: CaseV2) -> tuple[str, ...]:
-    """Classify why a missing automation cannot yet enter frozen Web v1."""
+    """Classify which declarative adapter or setup a missing automation needs."""
 
     actions = " ".join(step.action for step in case.steps)
     expected = f"{' '.join(step.expected_result for step in case.steps)} {case.expected_result}"
@@ -57,7 +57,7 @@ def missing_automation_reasons(case: CaseV2) -> tuple[str, ...]:
         )
         or (_QUERY_ACTION.search(actions) and _JSON_RESULT_EXPECTATION.search(expected))
     ):
-        reasons.add("automation_unsupported_api")
+        reasons.add("automation_api_generation_required")
     if _OPERATIONS_ACTION.search(actions):
         reasons.add("automation_unsupported_operations")
     if _WEB_CAPABILITY.search(f"{actions} {preconditions}"):
@@ -65,3 +65,9 @@ def missing_automation_reasons(case: CaseV2) -> tuple[str, ...]:
     if _CONTROLLED_STATE_PRECONDITION.search(preconditions):
         reasons.add("automation_state_setup_required")
     return tuple(sorted(reasons))
+
+
+def requires_controlled_state_setup(case: CaseV2) -> bool:
+    """Return whether a case must declare setup before deterministic execution."""
+
+    return _CONTROLLED_STATE_PRECONDITION.search(" ".join(case.preconditions)) is not None

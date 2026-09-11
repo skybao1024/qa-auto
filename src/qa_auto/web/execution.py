@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import base64
 import binascii
 import copy
@@ -10,18 +9,22 @@ import os
 import re
 import secrets
 import struct
-from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path, PurePosixPath
-from typing import Literal, Protocol, cast
+from typing import Literal, cast
 from urllib.parse import urlsplit, urlunsplit
 
-from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from qa_auto.automation_registry import (
+    AutomationRegistry,
+    AutomationRegistryError,
+    CompiledAutomationPlan,
+    automation_lane,
+)
 from qa_auto.config_v2 import effective_origin
 from qa_auto.runtime import RuntimeContext
 from qa_auto.security.redaction import redact_text
@@ -30,36 +33,21 @@ from qa_auto.web.planning import (
     WebRunPlanningError,
     WebRunPlanningService,
 )
-from qa_auto.web.validation import CompiledWebPlan, WebAutomationError, WebAutomationService
 
 MAX_RESULT_BYTES = 4_194_304
 MAX_INTERACTIVE_SCREENSHOT_BYTES = 4_194_304
 MAX_INTERACTIVE_SCREENSHOT_PIXELS = 40_000_000
-MAX_CANCEL_PREVIEWS = 128
-CANCEL_PREVIEW_LIFETIME = timedelta(minutes=15)
 SAFE_RUN_ID = re.compile(r"^web-run-[A-Za-z0-9][A-Za-z0-9._-]{7,127}$")
 SAFE_CODE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
 SAFE_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 WebResultStatus = Literal["passed", "failed", "error", "skipped", "cancelled"]
-WebRunState = Literal[
-    "running",
-    "cancelling",
-    "passed",
-    "failed",
-    "error",
-    "skipped",
-    "cancelled",
-]
 ExecutionErrorCode = Literal[
     "AUTHORIZATION_REQUIRED",
     "SCOPE_MISMATCH",
     "ORIGIN_DENIED",
     "RISK_DENIED",
-    "BROWSER_UNAVAILABLE",
     "RUN_IN_PROGRESS",
     "RUN_NOT_FOUND",
-    "RUN_NOT_CANCELLABLE",
-    "CANCEL_FAILED",
     "VALIDATION_FAILED",
     "REPORT_INCOMPLETE",
 ]
@@ -188,43 +176,6 @@ class WebExecutionOutcome(_FrozenModel):
         return self
 
 
-class ChromiumExecutor(Protocol):
-    @property
-    def available(self) -> bool: ...
-
-    async def execute(
-        self,
-        run_id: str,
-        plans: tuple[CompiledWebPlan, ...],
-        run_dir: Path,
-    ) -> WebExecutionOutcome: ...
-
-    async def cancel(self, run_id: str) -> bool: ...
-
-
-class UnavailableChromiumExecutor:
-    @property
-    def available(self) -> bool:
-        return False
-
-    async def execute(
-        self,
-        run_id: str,
-        plans: tuple[CompiledWebPlan, ...],
-        run_dir: Path,
-    ) -> WebExecutionOutcome:
-        del run_id, plans, run_dir
-        raise WebRunExecutionError(
-            "BROWSER_UNAVAILABLE",
-            "the fixed Chromium runtime is not installed in this plugin package",
-            recovery="install and verify the approved Chromium runtime before execution",
-        )
-
-    async def cancel(self, run_id: str) -> bool:
-        del run_id
-        return False
-
-
 @dataclass(frozen=True)
 class _InteractiveFailureScreenshot:
     case_id: str
@@ -281,6 +232,14 @@ def _decode_interactive_failure_screenshot(
                 "a visible Browser failure screenshot has an invalid image signature",
                 recovery="capture the failed page again from the active Browser tab",
             )
+        try:
+            from PIL import Image, ImageOps
+        except ImportError as exc:
+            raise WebRunExecutionError(
+                "VALIDATION_FAILED",
+                "the optional JPEG evidence normalizer is unavailable",
+                recovery="capture the failed page as PNG and retry the unchanged observation",
+            ) from exc
         try:
             with Image.open(BytesIO(content)) as image:
                 if image.format != "JPEG":
@@ -459,24 +418,6 @@ def _persist_interactive_screenshots(
     return outcome.model_copy(update={"cases": tuple(updated_cases)})
 
 
-@dataclass
-class _ActiveRun:
-    operation_id: str
-    run_id: str
-    run_dir: Path
-    executor: ChromiumExecutor
-    cancel_requested: bool = False
-
-
-@dataclass(frozen=True)
-class _CancelPreview:
-    preview_id: str
-    scope_digest: str
-    run_id: str
-    operation_id: str
-    expires_at: datetime
-
-
 @dataclass(frozen=True)
 class LoadedWebRunResult:
     run_dir: Path
@@ -484,23 +425,6 @@ class LoadedWebRunResult:
     raw: dict[str, object]
     outcome: WebExecutionOutcome
     totals: dict[str, int]
-
-
-_ACTIVE_RUNS: dict[tuple[str, str], _ActiveRun] = {}
-_CANCEL_PREVIEWS: OrderedDict[tuple[str, str], _CancelPreview] = OrderedDict()
-
-
-def _canonical_bytes(value: object) -> bytes:
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-
-
-def _digest(value: object) -> str:
-    return hashlib.sha256(_canonical_bytes(value)).hexdigest()
 
 
 def _write_json(path: Path, value: object) -> None:
@@ -585,31 +509,6 @@ def _totals(outcome: WebExecutionOutcome) -> dict[str, int]:
     return result
 
 
-def _terminal_outcome(
-    plans: tuple[CompiledWebPlan, ...],
-    *,
-    status: Literal["error", "cancelled"],
-    error_code: str,
-    started_at: datetime,
-    finished_at: datetime,
-) -> WebExecutionOutcome:
-    return WebExecutionOutcome(
-        status=status,
-        started_at=started_at,
-        finished_at=finished_at,
-        cases=tuple(
-            WebCaseExecutionResult(
-                case_id=plan.case_id,
-                status=status,
-                duration_ms=0,
-                steps=(),
-            )
-            for plan in plans
-        ),
-        error_code=error_code,
-    )
-
-
 def _safe_run_reference(run_id: str, name: str) -> str:
     return f"qa-tests/runs/{run_id}/{name}"
 
@@ -619,20 +518,14 @@ class WebRunExecutionService:
         self,
         context: RuntimeContext,
         *,
-        executor: ChromiumExecutor | None = None,
         clock: Callable[[], datetime] | None = None,
         run_id_factory: Callable[[], str] | None = None,
     ) -> None:
         self.context = context
-        if executor is None:
-            from qa_auto.web.playwright_executor import PlaywrightChromiumExecutor
-
-            executor = PlaywrightChromiumExecutor(context)
-        self.executor = executor
         self.clock = clock or (lambda: datetime.now(UTC))
         self.run_id_factory = run_id_factory or _default_run_id
         self.planning = WebRunPlanningService(context, clock=self.clock)
-        self.automations = WebAutomationService(context)
+        self.automations = AutomationRegistry(context)
 
     def _runs_root(self) -> Path:
         root = self.context.workspace_root / "qa-tests" / "runs"
@@ -680,7 +573,9 @@ class WebRunExecutionService:
             )
         return path
 
-    def _compiled_plans(self, scope: dict[str, object]) -> tuple[CompiledWebPlan, ...]:
+    def _compiled_plans(
+        self, scope: dict[str, object]
+    ) -> tuple[CompiledAutomationPlan, ...]:
         raw_cases = scope.get("cases")
         if not isinstance(raw_cases, list):
             raise WebRunExecutionError(
@@ -688,13 +583,13 @@ class WebRunExecutionService:
                 "the verified Web preview no longer contains an exact case scope",
                 recovery="generate a fresh preview",
             )
-        plans: list[CompiledWebPlan] = []
+        plans: list[CompiledAutomationPlan] = []
         try:
             for item in raw_cases:
                 if not isinstance(item, dict) or not isinstance(item.get("automation_ref"), str):
                     raise TypeError
                 plans.append(self.automations.compile(item["automation_ref"]))
-        except (TypeError, WebAutomationError) as exc:
+        except (TypeError, AutomationRegistryError) as exc:
             raise WebRunExecutionError(
                 "SCOPE_MISMATCH",
                 "a verified Web automation asset could not be recompiled",
@@ -722,7 +617,7 @@ class WebRunExecutionService:
     def _validate_outcome(
         self,
         outcome: WebExecutionOutcome,
-        plans: tuple[CompiledWebPlan, ...],
+        plans: tuple[CompiledAutomationPlan, ...],
     ) -> WebExecutionOutcome:
         if [case.case_id for case in outcome.cases] != [plan.case_id for plan in plans]:
             raise WebRunExecutionError(
@@ -798,14 +693,14 @@ class WebRunExecutionService:
                 "the bounded Web run authorization has expired",
                 recovery="review the current scope and authorize it again",
             )
-        preview_surface = preview.scope.get("execution_surface", "managed_chromium")
-        if preview_surface not in {"codex_in_app_browser", "managed_chromium"}:
+        preview_surface = preview.scope.get("execution_surface", "codex_in_app_browser")
+        if preview_surface != "codex_in_app_browser":
             raise WebRunExecutionError(
                 "SCOPE_MISMATCH",
                 "the exact Web run preview has an invalid execution surface",
                 recovery="generate a fresh preview",
             )
-        resolved_surface = cast(WebExecutionSurface, preview_surface)
+        resolved_surface = preview_surface
         if execution_surface is not None and execution_surface != resolved_surface:
             raise WebRunExecutionError(
                 "SCOPE_MISMATCH",
@@ -813,55 +708,43 @@ class WebRunExecutionService:
                 recovery="generate a fresh preview for the requested surface",
             )
         plans = self._compiled_plans(preview.scope)
-        interactive_outcome: WebExecutionOutcome | None = None
-        interactive_screenshots: tuple[_InteractiveFailureScreenshot, ...] = ()
-        if resolved_surface == "codex_in_app_browser":
-            if observed_outcome is None:
-                raise WebRunExecutionError(
-                    "VALIDATION_FAILED",
-                    "the visible Codex Browser run has no terminal observations",
-                    recovery="finish or cancel the visible run before recording its result",
-                )
-            interactive_outcome, interactive_screenshots = _prepare_interactive_observation(
-                observed_outcome
-            )
-            if any(step.evidence for case in interactive_outcome.cases for step in case.steps):
-                raise WebRunExecutionError(
-                    "VALIDATION_FAILED",
-                    "visible Browser observations cannot claim unmanaged evidence files",
-                    recovery="keep Browser evidence in the task and record no local evidence path",
-                )
-            interactive_outcome = self._validate_outcome(interactive_outcome, plans)
-        elif observed_outcome is not None:
+        if observed_outcome is None:
             raise WebRunExecutionError(
                 "VALIDATION_FAILED",
-                "managed Chromium does not accept caller-supplied outcomes",
-                recovery="let the managed runner preserve its own raw result truth",
+                "the Codex App Browser run has no terminal observations",
+                recovery="finish or stop the in-app Browser run before recording its result",
             )
-        elif not self.executor.available:
+        outcome, interactive_screenshots = _prepare_interactive_observation(observed_outcome)
+        if any(step.evidence for case in outcome.cases for step in case.steps):
             raise WebRunExecutionError(
-                "BROWSER_UNAVAILABLE",
-                "the fixed Chromium runtime is not installed in this plugin package",
-                recovery="install and verify the approved Chromium runtime before execution",
+                "VALIDATION_FAILED",
+                "Codex App Browser observations cannot claim unmanaged evidence files",
+                recovery="pass only direct failure screenshot envelopes from the active tab",
             )
-        workspace_key = str(self.context.workspace_root)
-        if any(key[0] == workspace_key for key in _ACTIVE_RUNS):
-            raise WebRunExecutionError(
-                "RUN_IN_PROGRESS",
-                "this workspace already has an active serial Web run",
-                recovery="wait for or cancel the active run before starting another",
-            )
+        outcome = self._validate_outcome(outcome, plans)
+        raw_batch = preview.scope.get("batch")
+        if isinstance(raw_batch, dict):
+            raw_batch_id = raw_batch.get("batch_id")
+            raw_parallel_safe = raw_batch.get("parallel_safe")
+            raw_max_parallel = raw_batch.get("max_parallel")
+            if not (
+                isinstance(raw_batch_id, str)
+                and type(raw_parallel_safe) is bool
+                and isinstance(raw_max_parallel, int)
+                and not isinstance(raw_max_parallel, bool)
+                and 1 <= raw_max_parallel <= 16
+            ):
+                raise WebRunExecutionError(
+                    "SCOPE_MISMATCH",
+                    "the verified Web run contains an invalid batch binding",
+                    recovery="generate a fresh sharded run preview",
+                )
         run_id = self.run_id_factory()
         run_dir = self._run_dir(run_id, must_exist=False)
         operation_id = f"execute-{run_id}"
         run_dir.mkdir(mode=0o700)
         (run_dir / "evidence").mkdir(mode=0o700)
-        if interactive_outcome is not None:
-            interactive_outcome = _persist_interactive_screenshots(
-                interactive_outcome,
-                interactive_screenshots,
-                run_dir,
-            )
+        outcome = _persist_interactive_screenshots(outcome, interactive_screenshots, run_dir)
         _write_json(
             run_dir / "run-plan.json",
             {
@@ -878,77 +761,33 @@ class WebRunExecutionService:
                 "created_at": now.isoformat(),
             },
         )
+        raw_payload = {
+            "schema": "qa-auto.raw-results/v2",
+            "run_id": run_id,
+            "operation_id": operation_id,
+            "scope_digest": preview.scope_digest,
+            "browser_engine": "codex_in_app_browser",
+            "api_engine": (
+                "codex_in_app_browser_playwright"
+                if any(automation_lane(plan) == "api" for plan in plans)
+                else "not_used"
+            ),
+            "automation_lanes": sorted({automation_lane(plan) for plan in plans}),
+            "execution_surface": resolved_surface,
+            "status": outcome.status,
+            "started_at": outcome.started_at.astimezone(UTC).isoformat(),
+            "finished_at": outcome.finished_at.astimezone(UTC).isoformat(),
+            "totals": _totals(outcome),
+            "cases": [case.model_dump(mode="json") for case in outcome.cases],
+            "error_code": outcome.error_code,
+            "cancel_requested": False,
+            "pingcode_writes": 0,
+        }
+        _write_json(run_dir / "raw-results.json", raw_payload)
         _write_json(
             run_dir / "run-state.json",
-            {"run_id": run_id, "operation_id": operation_id, "status": "running"},
+            {"run_id": run_id, "operation_id": operation_id, "status": outcome.status},
         )
-        active = _ActiveRun(
-            operation_id=operation_id,
-            run_id=run_id,
-            run_dir=run_dir,
-            executor=self.executor,
-        )
-        key = (workspace_key, run_id)
-        _ACTIVE_RUNS[key] = active
-        execution_started = self.clock().astimezone(UTC)
-        try:
-            try:
-                if interactive_outcome is not None:
-                    outcome = interactive_outcome
-                else:
-                    outcome = await self.executor.execute(run_id, plans, run_dir)
-                    outcome = self._validate_outcome(outcome, plans)
-            except asyncio.CancelledError:
-                outcome = _terminal_outcome(
-                    plans,
-                    status="cancelled",
-                    error_code="RUN_CANCELLED",
-                    started_at=execution_started,
-                    finished_at=self.clock().astimezone(UTC),
-                )
-            except WebRunExecutionError as exc:
-                outcome = _terminal_outcome(
-                    plans,
-                    status="error",
-                    error_code=exc.code,
-                    started_at=execution_started,
-                    finished_at=self.clock().astimezone(UTC),
-                )
-            except Exception:
-                outcome = _terminal_outcome(
-                    plans,
-                    status="error",
-                    error_code="BROWSER_EXECUTION_ERROR",
-                    started_at=execution_started,
-                    finished_at=self.clock().astimezone(UTC),
-                )
-            raw_payload = {
-                "schema": "qa-auto.raw-results/v2",
-                "run_id": run_id,
-                "operation_id": operation_id,
-                "scope_digest": preview.scope_digest,
-                "browser_engine": (
-                    "codex_in_app_browser"
-                    if resolved_surface == "codex_in_app_browser"
-                    else "chromium"
-                ),
-                "execution_surface": resolved_surface,
-                "status": outcome.status,
-                "started_at": outcome.started_at.astimezone(UTC).isoformat(),
-                "finished_at": outcome.finished_at.astimezone(UTC).isoformat(),
-                "totals": _totals(outcome),
-                "cases": [case.model_dump(mode="json") for case in outcome.cases],
-                "error_code": outcome.error_code,
-                "cancel_requested": active.cancel_requested,
-                "pingcode_writes": 0,
-            }
-            _write_json(run_dir / "raw-results.json", raw_payload)
-            _write_json(
-                run_dir / "run-state.json",
-                {"run_id": run_id, "operation_id": operation_id, "status": outcome.status},
-            )
-        finally:
-            _ACTIVE_RUNS.pop(key, None)
         return {
             "operation_id": operation_id,
             "run_id": run_id,
@@ -973,19 +812,31 @@ class WebRunExecutionService:
                 "the immutable raw result is not an object",
                 recovery="repair or rerun the exact local Web scope",
             )
-        execution_surface = raw.get("execution_surface", "managed_chromium")
+        execution_surface = raw.get("execution_surface", "codex_in_app_browser")
         browser_engine = raw.get("browser_engine")
+        raw_lanes = raw.get("automation_lanes", ["web"])
+        api_engine = raw.get("api_engine", "not_used")
+        valid_lanes = (
+            isinstance(raw_lanes, list)
+            and bool(raw_lanes)
+            and all(isinstance(lane, str) for lane in raw_lanes)
+            and len(raw_lanes) == len(set(raw_lanes))
+            and set(raw_lanes).issubset({"web", "api"})
+        )
         if (
             raw.get("schema") != "qa-auto.raw-results/v2"
             or raw.get("run_id") != run_id
             or raw.get("operation_id") != f"execute-{run_id}"
             or not isinstance(raw.get("scope_digest"), str)
             or SAFE_DIGEST.fullmatch(str(raw["scope_digest"])) is None
-            or execution_surface not in {"codex_in_app_browser", "managed_chromium"}
-            or (execution_surface == "managed_chromium" and browser_engine != "chromium")
-            or (
-                execution_surface == "codex_in_app_browser"
-                and browser_engine != "codex_in_app_browser"
+            or execution_surface != "codex_in_app_browser"
+            or not valid_lanes
+            or browser_engine != "codex_in_app_browser"
+            or api_engine
+            != (
+                "codex_in_app_browser_playwright"
+                if "api" in raw_lanes
+                else "not_used"
             )
             or type(raw.get("pingcode_writes")) is not int
             or raw["pingcode_writes"] != 0
@@ -1031,32 +882,13 @@ class WebRunExecutionService:
 
     def get(self, run_id: str) -> dict[str, object]:
         run_dir = self._run_dir(run_id, must_exist=True)
-        key = (str(self.context.workspace_root), run_id)
-        active = _ACTIVE_RUNS.get(key)
         raw_path = run_dir / "raw-results.json"
         if not raw_path.exists():
-            if active is None:
-                raise WebRunExecutionError(
-                    "REPORT_INCOMPLETE",
-                    "the Web run ended without immutable raw results",
-                    recovery="inspect the local run and rerun the exact scope",
-                )
-            state: WebRunState = "cancelling" if active.cancel_requested else "running"
-            return {
-                "run_id": run_id,
-                "status": state,
-                "totals": {
-                    "total": 0,
-                    "passed": 0,
-                    "failed": 0,
-                    "error": 0,
-                    "skipped": 0,
-                    "cancelled": 0,
-                },
-                "raw_results": None,
-                "reports": [],
-                "evidence": [],
-            }
+            raise WebRunExecutionError(
+                "REPORT_INCOMPLETE",
+                "the Browser observation was not committed as an immutable result",
+                recovery="record the terminal Codex App Browser outcome again",
+            )
         loaded = self.load_terminal_result(run_id)
         report_names = [
             name
@@ -1081,111 +913,3 @@ class WebRunExecutionService:
             "reports": [_safe_run_reference(run_id, name) for name in report_names],
             "evidence": [_safe_run_reference(run_id, item) for item in evidence],
         }
-
-    def preview_cancel(self, run_id: str) -> dict[str, object]:
-        self._run_dir(run_id, must_exist=True)
-        key = (str(self.context.workspace_root), run_id)
-        active = _ACTIVE_RUNS.get(key)
-        if active is None:
-            raise WebRunExecutionError(
-                "RUN_NOT_CANCELLABLE",
-                "the selected Web run is not active",
-                recovery="select a currently running Web operation",
-            )
-        now = self.clock().astimezone(UTC)
-        scope = {
-            "operation": "cancel_web_run",
-            "workspace_root": str(self.context.workspace_root),
-            "run_id": run_id,
-            "operation_id": active.operation_id,
-            "created_at": now.isoformat(),
-        }
-        digest = _digest(scope)
-        preview = _CancelPreview(
-            preview_id=f"web-cancel-{digest}",
-            scope_digest=f"sha256:{digest}",
-            run_id=run_id,
-            operation_id=active.operation_id,
-            expires_at=now + CANCEL_PREVIEW_LIFETIME,
-        )
-        preview_key = (str(self.context.workspace_root), preview.preview_id)
-        _CANCEL_PREVIEWS[preview_key] = preview
-        _CANCEL_PREVIEWS.move_to_end(preview_key)
-        while len(_CANCEL_PREVIEWS) > MAX_CANCEL_PREVIEWS:
-            _CANCEL_PREVIEWS.popitem(last=False)
-        return {
-            "preview_id": preview.preview_id,
-            "scope_digest": preview.scope_digest,
-            "run_id": run_id,
-            "cancellable": True,
-            "operation_id": active.operation_id,
-        }
-
-    async def cancel(
-        self,
-        *,
-        preview_id: str,
-        scope_digest: str,
-        confirmed: bool,
-    ) -> dict[str, object]:
-        if not confirmed:
-            raise WebRunExecutionError(
-                "AUTHORIZATION_REQUIRED",
-                "the exact Web cancellation scope was not confirmed",
-                recovery="confirm stopping the selected active run",
-            )
-        key = (str(self.context.workspace_root), preview_id)
-        preview = _CANCEL_PREVIEWS.get(key)
-        if (
-            preview is None
-            or preview.scope_digest != scope_digest
-            or self.clock().astimezone(UTC) > preview.expires_at
-        ):
-            raise WebRunExecutionError(
-                "SCOPE_MISMATCH",
-                "the Web cancellation preview is missing, changed, or expired",
-                recovery="generate a fresh cancellation preview",
-            )
-        active = _ACTIVE_RUNS.get((str(self.context.workspace_root), preview.run_id))
-        if active is None or active.operation_id != preview.operation_id:
-            raise WebRunExecutionError(
-                "RUN_NOT_CANCELLABLE",
-                "the selected Web run is no longer cancellable",
-                recovery="inspect the final result or select another active run",
-            )
-        active.cancel_requested = True
-        _write_json(
-            active.run_dir / "run-state.json",
-            {
-                "run_id": active.run_id,
-                "operation_id": active.operation_id,
-                "status": "cancelling",
-            },
-        )
-        if not await active.executor.cancel(active.run_id):
-            active.cancel_requested = False
-            if (str(self.context.workspace_root), active.run_id) in _ACTIVE_RUNS:
-                _write_json(
-                    active.run_dir / "run-state.json",
-                    {
-                        "run_id": active.run_id,
-                        "operation_id": active.operation_id,
-                        "status": "running",
-                    },
-                )
-            raise WebRunExecutionError(
-                "CANCEL_FAILED",
-                "the fixed Chromium adapter did not accept the cancellation signal",
-                recovery="inspect the active run and retry only if it remains cancellable",
-            )
-        return {
-            "operation_id": f"cancel-{active.run_id}",
-            "run_id": active.run_id,
-            "status": "cancelling",
-            "report_pending": True,
-        }
-
-
-def active_web_run_count(workspace_root: Path) -> int:
-    root = str(workspace_root.resolve())
-    return sum(1 for key in _ACTIVE_RUNS if key[0] == root)

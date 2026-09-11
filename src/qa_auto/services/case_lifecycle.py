@@ -27,12 +27,14 @@ from qa_auto.services.requirement_sources import (
     RequirementSourceService,
 )
 
-GENERATOR_VERSION = "2.1.1-local"
+GENERATOR_VERSION = "2.2.0-local"
 CASE_SUFFIX = ".case.json"
 LEDGER_PATH = "case-generation-ledger.json"
 MAX_CASE_BYTES = 1_048_576
 MAX_LEDGER_BYTES = 1_048_576
 MAX_PREVIEWS = 128
+MAX_PARALLEL_SHARDS = 16
+MAX_CASES_PER_SHARD = 50
 SAFE_CASE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$")
 CaseStatus = Literal["draft", "approved", "deprecated"]
 
@@ -69,12 +71,44 @@ class _GenerationPlan:
 
 
 @dataclass(frozen=True)
+class _BundleItem:
+    generation_item: _GenerationItem
+    candidate: CaseV2
+    action: Literal["create", "update", "approve", "unchanged", "conflict"]
+    conflict_reason: str | None
+
+
+@dataclass(frozen=True)
+class _CaseBundlePlan:
+    context: RuntimeContext
+    generation_plan: _GenerationPlan
+    items: tuple[_BundleItem, ...]
+    preview: dict[str, object]
+
+
+@dataclass(frozen=True)
+class _AtomicWriteItem:
+    target: Path
+    content: bytes
+    expected: str
+
+
+@dataclass(frozen=True)
 class _AcceptanceScenario:
     identifier: str
     title: str
     precondition: str | None
     action: str
     expected_result: str
+
+
+@dataclass(frozen=True)
+class _DraftSet:
+    cases: tuple[CaseV2, ...]
+    generation_mode: Literal[
+        "acceptance_scenarios", "requirement_rows", "fallback_review"
+    ]
+    source_item_count: int
 
 
 @dataclass(frozen=True)
@@ -96,6 +130,7 @@ class _ReviewPlan:
 
 
 _GENERATION_PREVIEWS: OrderedDict[tuple[str, str], _GenerationPlan] = OrderedDict()
+_BUNDLE_PREVIEWS: OrderedDict[tuple[str, str], _CaseBundlePlan] = OrderedDict()
 _REVIEW_PREVIEWS: OrderedDict[tuple[str, str], _ReviewPlan] = OrderedDict()
 
 
@@ -139,6 +174,13 @@ def _with_fingerprint(case: CaseV2) -> CaseV2:
         update={"content_fingerprint_sha256": fingerprint}
     )
     return case.model_copy(update={"metadata": metadata})
+
+
+def _with_status(case: CaseV2, status: CaseStatus, now: datetime) -> CaseV2:
+    if case.status == status:
+        return case
+    metadata = case.metadata.model_copy(update={"updated_at": now})
+    return _with_fingerprint(case.model_copy(update={"status": status, "metadata": metadata}))
 
 
 def _case_bytes(case: CaseV2) -> bytes:
@@ -354,6 +396,60 @@ def _atomic_write(
         temp.unlink(missing_ok=True)
 
 
+def _atomic_write_batch(
+    context: RuntimeContext,
+    writes: tuple[_AtomicWriteItem, ...],
+) -> None:
+    originals: dict[Path, bytes | None] = {}
+    applied: list[tuple[_AtomicWriteItem, str]] = []
+    try:
+        for item in writes:
+            if item.expected == "absent":
+                originals[item.target] = None
+            else:
+                originals[item.target] = item.target.read_bytes()
+        for item in writes:
+            new_hash = f"sha256:{hashlib.sha256(item.content).hexdigest()}"
+            _atomic_write(
+                context,
+                item.target,
+                item.content,
+                expected=item.expected,
+            )
+            applied.append((item, new_hash))
+    except (CaseLifecycleError, OSError) as exc:
+        rollback_failed = False
+        for item, new_hash in reversed(applied):
+            original = originals[item.target]
+            try:
+                if _file_hash(item.target) != new_hash:
+                    raise OSError("bundle target changed during rollback")
+                if original is None:
+                    item.target.unlink()
+                else:
+                    _atomic_write(
+                        context,
+                        item.target,
+                        original,
+                        expected=new_hash,
+                    )
+            except (CaseLifecycleError, OSError):
+                rollback_failed = True
+        if rollback_failed:
+            raise CaseLifecycleError(
+                "LOCAL_WRITE_FAILED",
+                "the final case bundle failed and local rollback was incomplete",
+                recovery="restore the affected local Case assets from version control or backup",
+            ) from exc
+        if isinstance(exc, CaseLifecycleError):
+            raise
+        raise CaseLifecycleError(
+            "LOCAL_WRITE_FAILED",
+            "the final case bundle could not be written atomically",
+            recovery="inspect workspace permissions and generate a fresh final bundle",
+        ) from exc
+
+
 def _remember[T](registry: OrderedDict[tuple[str, str], T], key: tuple[str, str], plan: T) -> None:
     registry[key] = plan
     registry.move_to_end(key)
@@ -417,6 +513,32 @@ _TABLE_COLUMNS = {
         {"预期结果", "期望结果", "expected", "expectedresult", "then"}
     ),
 }
+_REQUIREMENT_TABLE_COLUMNS = {
+    "identifier": frozenset(
+        {
+            "需求编号",
+            "需求id",
+            "requirementid",
+            "requirementidentifier",
+        }
+    ),
+    "description": frozenset(
+        {
+            "需求描述",
+            "需求内容",
+            "requirementdescription",
+            "description",
+        }
+    ),
+    "expected_result": frozenset(
+        {
+            "验收标准",
+            "验收条件",
+            "acceptancecriteria",
+            "acceptancecriterion",
+        }
+    ),
+}
 _EMPTY_PRECONDITIONS = frozenset({"", "-", "--", "无", "none", "n/a", "na"})
 _DESTRUCTIVE_ACTION_MARKERS = (
     "删除",
@@ -461,6 +583,14 @@ _BLOCKED_BROWSER_REQUEST_MARKERS = (
     "未发送请求",
     "request is blocked by the browser",
     "browser blocks the request",
+)
+_CONTROLLED_STATE_PRECONDITION = re.compile(
+    r"(?:刚重启|刚重新启动|内存中已有|"
+    r"连续.*(?:创建|提交).*(?:多条|\d+\s*(?:条|个|次))|"
+    r"(?:已有|存在).*至少\s*\d+\s*(?:条|个).*(?:记录|数据)|"
+    r"(?:空数据库|空数据集|初始总数为\s*0)|"
+    r"\b(?:freshly\s+restart|seeded\s+with|at\s+least\s+\d+\s+records)\b)",
+    re.IGNORECASE,
 )
 
 
@@ -512,6 +642,17 @@ def _column_indexes(headers: tuple[str, ...]) -> dict[str, int] | None:
             result[role] = matches[0]
     if not {"identifier", "title", "action", "expected_result"} <= set(result):
         return None
+    return result
+
+
+def _requirement_column_indexes(headers: tuple[str, ...]) -> dict[str, int] | None:
+    normalized = [_normalized_header(header) for header in headers]
+    result: dict[str, int] = {}
+    for role, aliases in _REQUIREMENT_TABLE_COLUMNS.items():
+        matches = [index for index, value in enumerate(normalized) if value in aliases]
+        if len(matches) != 1:
+            return None
+        result[role] = matches[0]
     return result
 
 
@@ -583,6 +724,75 @@ def _acceptance_scenarios(content: str) -> tuple[_AcceptanceScenario, ...]:
                     precondition=precondition,
                     action=values["action"],
                     expected_result=values["expected_result"],
+                )
+            )
+            row_index += 1
+        index = row_index
+    return tuple(scenarios)
+
+
+def _requirement_scenarios(content: str) -> tuple[_AcceptanceScenario, ...]:
+    lines = content.splitlines()
+    scenarios: list[_AcceptanceScenario] = []
+    seen: set[str] = set()
+    index = 0
+    while index + 1 < len(lines):
+        headers = _markdown_cells(lines[index])
+        separator = _markdown_cells(lines[index + 1])
+        if (
+            headers is None
+            or separator is None
+            or len(headers) != len(separator)
+            or not _is_table_separator(separator)
+        ):
+            index += 1
+            continue
+        columns = _requirement_column_indexes(headers)
+        if columns is None:
+            index += 2
+            continue
+        row_index = index + 2
+        while row_index < len(lines):
+            cells = _markdown_cells(lines[row_index])
+            if cells is None or len(cells) != len(headers):
+                break
+            identifier = cells[columns["identifier"]].strip()
+            description = cells[columns["description"]].strip()
+            expected_result = cells[columns["expected_result"]].strip()
+            if any(
+                not value or value in {"-", "--"}
+                for value in (identifier, description, expected_result)
+            ):
+                raise CaseLifecycleError(
+                    "GENERATION_FAILED",
+                    "a requirement table row is missing its ID, description, or "
+                    "acceptance criteria",
+                    recovery="complete the reviewable requirement row and generate a fresh preview",
+                )
+            if any(
+                len(value) > 7900
+                for value in (identifier, description, expected_result)
+            ):
+                raise CaseLifecycleError(
+                    "GENERATION_FAILED",
+                    "a requirement table cell exceeds the bounded Case v2 text limit",
+                    recovery="split the requirement into bounded independently reviewable rows",
+                )
+            identifier_key = identifier.casefold()
+            if identifier_key in seen:
+                raise CaseLifecycleError(
+                    "GENERATION_FAILED",
+                    "requirement tables contain duplicate requirement identifiers",
+                    recovery="make every generated requirement row ID unique before generation",
+                )
+            seen.add(identifier_key)
+            scenarios.append(
+                _AcceptanceScenario(
+                    identifier=identifier,
+                    title=description,
+                    precondition=None,
+                    action=f"验证需求 {identifier}: {description}",
+                    expected_result=expected_result,
                 )
             )
             row_index += 1
@@ -713,26 +923,39 @@ def _drafts(
     *,
     created_at: datetime,
     updated_at: datetime,
-) -> tuple[CaseV2, ...]:
+) -> _DraftSet:
     scenarios = _acceptance_scenarios(source.content)
+    generation_mode: Literal[
+        "acceptance_scenarios", "requirement_rows", "fallback_review"
+    ] = "acceptance_scenarios"
     if not scenarios:
-        return (
-            _fallback_draft(
-                source,
-                snapshot_path,
-                created_at=created_at,
-                updated_at=updated_at,
-            ),
-        )
-    return tuple(
-        _draft_for_scenario(
+        scenarios = _requirement_scenarios(source.content)
+        generation_mode = "requirement_rows"
+    if not scenarios:
+        fallback = _fallback_draft(
             source,
             snapshot_path,
-            scenario,
             created_at=created_at,
             updated_at=updated_at,
         )
-        for scenario in scenarios
+        return _DraftSet(
+            cases=(fallback,),
+            generation_mode="fallback_review",
+            source_item_count=0,
+        )
+    return _DraftSet(
+        cases=tuple(
+            _draft_for_scenario(
+                source,
+                snapshot_path,
+                scenario,
+                created_at=created_at,
+                updated_at=updated_at,
+            )
+            for scenario in scenarios
+        ),
+        generation_mode=generation_mode,
+        source_item_count=len(scenarios),
     )
 
 
@@ -741,6 +964,264 @@ def _preserve_created_at(draft: CaseV2, existing: CaseV2, now: datetime) -> Case
         update={"created_at": existing.metadata.created_at, "updated_at": now}
     )
     return _with_fingerprint(draft.model_copy(update={"metadata": metadata}))
+
+
+def _normalized_semantic_text(value: str) -> str:
+    return " ".join(value.casefold().split())
+
+
+_SEMANTIC_HEADING_IDENTIFIER = re.compile(
+    r"\b[A-Za-z][A-Za-z0-9]*(?:[-._][A-Za-z0-9]+)*"
+    r"[-._]\d[A-Za-z0-9]*(?:[-._][A-Za-z0-9]+)*\b"
+)
+
+
+def _normalized_semantic_heading(value: str) -> str:
+    return _normalized_semantic_text(_SEMANTIC_HEADING_IDENTIFIER.sub(" ", value))
+
+
+def _case_semantic_key(case: CaseV2) -> str:
+    return _hash(
+        {
+            "title": _normalized_semantic_heading(case.title),
+            "objective": _normalized_semantic_heading(case.objective),
+            "preconditions": [
+                _normalized_semantic_text(value) for value in case.preconditions
+            ],
+            "data_requirements": [
+                _normalized_semantic_text(value) for value in case.data_requirements
+            ],
+            "steps": [
+                {
+                    "action": _normalized_semantic_text(step.action),
+                    "expected_result": _normalized_semantic_text(step.expected_result),
+                }
+                for step in case.steps
+            ],
+            "expected_result": _normalized_semantic_text(case.expected_result),
+            "risk": case.risk,
+        }
+    )
+
+
+def _duplicate_groups(cases: dict[str, CaseV2]) -> list[dict[str, object]]:
+    selected = sorted(cases)
+    parents = {case_id: case_id for case_id in selected}
+    signals: dict[tuple[str, str], set[str]] = {}
+
+    def find(case_id: str) -> str:
+        while parents[case_id] != case_id:
+            parents[case_id] = parents[parents[case_id]]
+            case_id = parents[case_id]
+        return case_id
+
+    def union(left: str, right: str) -> None:
+        left_root = find(left)
+        right_root = find(right)
+        if left_root != right_root:
+            parents[max(left_root, right_root)] = min(left_root, right_root)
+
+    for index, left_id in enumerate(selected):
+        left = cases[left_id]
+        left_sources = {item.fingerprint_sha256 for item in left.source_refs}
+        left_semantic = _case_semantic_key(left)
+        for right_id in selected[index + 1 :]:
+            right = cases[right_id]
+            if left_semantic != _case_semantic_key(right):
+                continue
+            pair_signals = {"semantic_key"}
+            if left_sources & {item.fingerprint_sha256 for item in right.source_refs}:
+                pair_signals.add("source_fingerprint")
+            union(left_id, right_id)
+            signals[(left_id, right_id)] = pair_signals
+
+    components: dict[str, list[str]] = {}
+    for case_id in selected:
+        components.setdefault(find(case_id), []).append(case_id)
+    groups: list[dict[str, object]] = []
+    for case_group in sorted(
+        sorted(values) for values in components.values() if len(values) > 1
+    ):
+        group_signals = sorted(
+            {
+                signal
+                for (left, right), pair_signals in signals.items()
+                if left in case_group and right in case_group
+                for signal in pair_signals
+            }
+        )
+        groups.append(
+            {
+                "case_ids": case_group,
+                "confidence": (
+                    "high" if "source_fingerprint" in group_signals else "medium"
+                ),
+                "signals": group_signals,
+            }
+        )
+    return groups
+
+
+def plan_case_execution(
+    cases: tuple[CaseV2, ...],
+    *,
+    max_parallel_shards: int,
+    target_cases_per_shard: int,
+) -> dict[str, object]:
+    if (
+        isinstance(max_parallel_shards, bool)
+        or not 1 <= max_parallel_shards <= MAX_PARALLEL_SHARDS
+        or isinstance(target_cases_per_shard, bool)
+        or not 1 <= target_cases_per_shard <= MAX_CASES_PER_SHARD
+    ):
+        raise CaseLifecycleError(
+            "VALIDATION_FAILED",
+            "case sharding limits are outside the supported bounded range",
+            recovery=(
+                f"use max_parallel_shards between 1 and {MAX_PARALLEL_SHARDS} and "
+                f"target_cases_per_shard between 1 and {MAX_CASES_PER_SHARD}"
+            ),
+        )
+
+    by_risk = {
+        risk: sorted(
+            (case for case in cases if case.risk == risk),
+            key=lambda case: case.case_id,
+        )
+        for risk in ("readonly", "mutating", "destructive")
+    }
+    shards: list[dict[str, object]] = []
+    parallel_cases: dict[str, list[CaseV2]] = {"readonly": [], "mutating": []}
+    serial_cases: dict[tuple[str, str], list[CaseV2]] = {}
+    for risk in ("readonly", "mutating"):
+        for case in by_risk[risk]:
+            preconditions = " ".join(case.preconditions)
+            if _CONTROLLED_STATE_PRECONDITION.search(preconditions):
+                serial_cases.setdefault(
+                    (risk, "controlled_state_setup_required"), []
+                ).append(case)
+            else:
+                parallel_cases[risk].append(case)
+
+    desired = {
+        risk: (len(risk_cases) + target_cases_per_shard - 1)
+        // target_cases_per_shard
+        for risk, risk_cases in parallel_cases.items()
+        if risk_cases
+    }
+    allocated = {risk: 0 for risk in desired}
+    remaining = max_parallel_shards
+    risk_rank = {"readonly": 0, "mutating": 1}
+    while remaining and any(allocated[risk] < desired[risk] for risk in desired):
+        risk = min(
+            (risk for risk in desired if allocated[risk] < desired[risk]),
+            key=lambda item: (
+                -(desired[item] - allocated[item]),
+                -len(parallel_cases[item]),
+                risk_rank[item],
+            ),
+        )
+        allocated[risk] += 1
+        remaining -= 1
+
+    for risk in ("readonly", "mutating"):
+        risk_cases = parallel_cases[risk]
+        shard_count = allocated.get(risk, 0)
+        if risk_cases and shard_count == 0:
+            serial_cases[(risk, "parallel_capacity_exhausted")] = risk_cases
+            continue
+        bins: list[list[CaseV2]] = [[] for _ in range(shard_count)]
+        weights = [0] * shard_count
+        for case in sorted(risk_cases, key=lambda item: (-len(item.steps), item.case_id)):
+            target_index = min(
+                range(shard_count),
+                key=lambda index: (weights[index], len(bins[index]), index),
+            )
+            bins[target_index].append(case)
+            weights[target_index] += len(case.steps)
+        for index, bucket in enumerate(bins, start=1):
+            case_ids = sorted(case.case_id for case in bucket)
+            shards.append(
+                {
+                    "shard_id": (
+                        f"{risk}-{index:02d}-"
+                        f"{_hash({'risk': risk, 'case_ids': case_ids})[:10]}"
+                    ),
+                    "wave": 1,
+                    "execution_mode": "parallel",
+                    "parallel_safe": True,
+                    "risk": risk,
+                    "case_ids": case_ids,
+                    "case_count": len(case_ids),
+                    "estimated_steps": sum(len(case.steps) for case in bucket),
+                    "requires_separate_authorization": False,
+                    "isolation_strategy": (
+                        "independent_browser_context"
+                        if risk == "readonly"
+                        else "stable_case_id_test_data_namespace"
+                    ),
+                }
+            )
+
+    next_wave = 2 if shards else 1
+    for (risk, reason), risk_cases in sorted(serial_cases.items()):
+        bucket_size = target_cases_per_shard
+        for offset in range(0, len(risk_cases), bucket_size):
+            bucket = risk_cases[offset : offset + bucket_size]
+            case_ids = [case.case_id for case in bucket]
+            shard_number = offset // bucket_size + 1
+            shards.append(
+                {
+                    "shard_id": (
+                        f"serial-{risk}-{shard_number:02d}-"
+                        f"{_hash({'risk': risk, 'reason': reason, 'case_ids': case_ids})[:10]}"
+                    ),
+                    "wave": next_wave,
+                    "execution_mode": "serial",
+                    "parallel_safe": False,
+                    "risk": risk,
+                    "case_ids": case_ids,
+                    "case_count": len(case_ids),
+                    "estimated_steps": sum(len(case.steps) for case in bucket),
+                    "requires_separate_authorization": False,
+                    "serialization_reason": reason,
+                }
+            )
+            next_wave += 1
+
+    for index, case in enumerate(by_risk["destructive"], start=1):
+        case_ids = [case.case_id]
+        shards.append(
+            {
+                "shard_id": (
+                    f"destructive-{index:02d}-"
+                    f"{_hash({'risk': 'destructive', 'case_ids': case_ids})[:10]}"
+                ),
+                "wave": next_wave,
+                "execution_mode": "serial",
+                "parallel_safe": False,
+                "risk": "destructive",
+                "case_ids": case_ids,
+                "case_count": 1,
+                "estimated_steps": len(case.steps),
+                "requires_separate_authorization": True,
+                "serialization_reason": "destructive_risk_boundary",
+            }
+        )
+        next_wave += 1
+
+    parallel_shards = sum(
+        item["execution_mode"] == "parallel" for item in shards
+    )
+    return {
+        "strategy": "state_aware_risk_isolated_v1",
+        "max_parallel_shards": max_parallel_shards,
+        "target_cases_per_shard": target_cases_per_shard,
+        "shard_count": len(shards),
+        "parallel_session_count": parallel_shards,
+        "serial_session_count": len(shards) - parallel_shards,
+        "shards": shards,
+    }
 
 
 class CaseLifecycleService:
@@ -781,12 +1262,13 @@ class CaseLifecycleService:
         observed_snapshot = _file_hash(snapshot_target)
         expected_snapshot = f"sha256:{hashlib.sha256(snapshot_bytes).hexdigest()}"
         now = datetime.now(UTC)
-        initial_drafts = _drafts(
+        draft_set = _drafts(
             source,
             snapshot_path,
             created_at=now,
             updated_at=now,
         )
+        initial_drafts = draft_set.cases
         if case_ids is not None:
             if any(SAFE_CASE_ID.fullmatch(case_id) is None for case_id in case_ids):
                 raise CaseLifecycleError(
@@ -888,6 +1370,21 @@ class CaseLifecycleService:
         preview: dict[str, object] = {
             "preview_id": f"case-generation-{digest}",
             "scope_digest": f"sha256:{digest}",
+            "generation_summary": {
+                "mode": draft_set.generation_mode,
+                "source_item_count": draft_set.source_item_count,
+                "candidate_count": len(items),
+                "complete_source_coverage": (
+                    case_ids is None
+                    and draft_set.source_item_count > 0
+                    and len(items) == draft_set.source_item_count
+                ),
+                "review_warning": (
+                    "structured_acceptance_evidence_not_found"
+                    if draft_set.generation_mode == "fallback_review"
+                    else None
+                ),
+            },
             "drafts": [
                 item.draft.model_dump(mode="json", exclude_none=True, by_alias=True)
                 for item in items
@@ -918,6 +1415,292 @@ class CaseLifecycleService:
         key = (str(self.context.workspace_root), str(preview["preview_id"]))
         _remember(_GENERATION_PREVIEWS, key, plan)
         return preview
+
+    async def preview_bundle(
+        self,
+        source_id: str,
+        *,
+        case_ids: list[str] | None = None,
+        generation_policy: dict[str, object] | None = None,
+        max_parallel_shards: int = 4,
+        target_cases_per_shard: int = 5,
+    ) -> dict[str, object]:
+        """Prepare one final candidate set for a single tester confirmation."""
+
+        generation_preview = await self.preview_generation(
+            source_id,
+            case_ids=case_ids,
+            generation_policy=generation_policy,
+        )
+        generation_key = (
+            str(self.context.workspace_root),
+            str(generation_preview["preview_id"]),
+        )
+        generation_plan = _GENERATION_PREVIEWS.pop(generation_key, None)
+        if generation_plan is None:
+            raise CaseLifecycleError(
+                "GENERATION_FAILED",
+                "the internal generation plan could not be promoted to a case bundle",
+                recovery="generate a fresh final case bundle",
+            )
+        generation_summary = generation_preview["generation_summary"]
+
+        now = datetime.now(UTC)
+        items: list[_BundleItem] = []
+        for generation_item in generation_plan.items:
+            action: Literal[
+                "create", "update", "approve", "unchanged", "conflict"
+            ]
+            conflict_reason = generation_item.conflict_reason
+            same_source = any(
+                source.fingerprint_sha256 == generation_plan.source_fingerprint
+                for source in generation_item.draft.source_refs
+            )
+            if generation_item.action == "conflict":
+                if (
+                    conflict_reason == "reviewed_case_is_protected"
+                    and generation_item.draft.status == "approved"
+                    and same_source
+                ):
+                    action = "unchanged"
+                    conflict_reason = None
+                else:
+                    action = "conflict"
+            elif generation_item.action == "create":
+                action = "create"
+            elif generation_item.action == "update":
+                action = "update"
+            elif generation_item.draft.status == "approved":
+                action = "unchanged"
+            else:
+                action = "approve"
+            candidate = (
+                generation_item.draft
+                if action in {"conflict", "unchanged"}
+                else _with_status(generation_item.draft, "approved", now)
+            )
+            items.append(
+                _BundleItem(
+                    generation_item=generation_item,
+                    candidate=candidate,
+                    action=action,
+                    conflict_reason=conflict_reason,
+                )
+            )
+
+        candidate_index = {
+            item.candidate.case_id: item.candidate
+            for item in items
+            if item.action != "conflict"
+        }
+        duplicate_groups = _duplicate_groups(candidate_index)
+        execution_plan = plan_case_execution(
+            tuple(candidate_index.values()),
+            max_parallel_shards=max_parallel_shards,
+            target_cases_per_shard=target_cases_per_shard,
+        )
+        conflicts = [
+            {"case_id": item.candidate.case_id, "reason": item.conflict_reason}
+            for item in items
+            if item.action == "conflict"
+        ]
+        scope = {
+            "operation": "case_bundle_v2",
+            "workspace_root": str(self.context.workspace_root),
+            "source_id": generation_plan.source_id,
+            "source_fingerprint": generation_plan.source_fingerprint,
+            "snapshot_path": generation_plan.snapshot_path,
+            "snapshot_hash": hashlib.sha256(generation_plan.snapshot_bytes).hexdigest(),
+            "observed_snapshot": generation_plan.observed_snapshot,
+            "observed_ledger_file": generation_plan.observed_ledger_file,
+            "items": [
+                {
+                    "case_path": item.generation_item.case_path,
+                    "observed_case": item.generation_item.observed_case,
+                    "observed_ledger": item.generation_item.observed_ledger,
+                    "action": item.action,
+                    "conflict_reason": item.conflict_reason,
+                    "candidate": item.candidate.model_dump(
+                        mode="json", exclude_none=True, by_alias=True
+                    ),
+                }
+                for item in items
+            ],
+            "duplicate_groups": duplicate_groups,
+            "execution_plan": execution_plan,
+            "generation_summary": generation_summary,
+        }
+        digest = _hash(scope)
+        preview: dict[str, object] = {
+            "preview_id": f"case-bundle-{digest}",
+            "scope_digest": f"sha256:{digest}",
+            "candidates": [
+                item.candidate.model_dump(
+                    mode="json", exclude_none=True, by_alias=True
+                )
+                for item in items
+            ],
+            "creates": [
+                item.candidate.case_id for item in items if item.action == "create"
+            ],
+            "updates": [
+                item.candidate.case_id for item in items if item.action == "update"
+            ],
+            "approvals": [
+                item.candidate.case_id
+                for item in items
+                if item.action in {"create", "update", "approve"}
+            ],
+            "unchanged": [
+                item.candidate.case_id for item in items if item.action == "unchanged"
+            ],
+            "conflicts": conflicts,
+            "duplicate_groups": duplicate_groups,
+            "execution_plan": execution_plan,
+            "generation_summary": generation_summary,
+            "ready": not conflicts,
+            "confirmation_required": True,
+        }
+        plan = _CaseBundlePlan(
+            context=self.context,
+            generation_plan=generation_plan,
+            items=tuple(items),
+            preview=preview,
+        )
+        key = (str(self.context.workspace_root), str(preview["preview_id"]))
+        _remember(_BUNDLE_PREVIEWS, key, plan)
+        return preview
+
+    async def apply_bundle(
+        self,
+        *,
+        preview_id: str,
+        scope_digest: str,
+        confirmed: bool,
+    ) -> dict[str, object]:
+        """Persist and approve an unchanged final candidate set after one confirmation."""
+
+        if not confirmed:
+            raise CaseLifecycleError(
+                "AUTHORIZATION_REQUIRED",
+                "the final case bundle requires one explicit business confirmation",
+                recovery="review the complete candidate set and confirm the final bundle",
+            )
+        key = (str(self.context.workspace_root), preview_id)
+        plan = _BUNDLE_PREVIEWS.get(key)
+        if plan is None or plan.preview["scope_digest"] != scope_digest:
+            raise CaseLifecycleError(
+                "SCOPE_MISMATCH",
+                "the final case bundle is missing or belongs to another scope",
+                recovery="generate and confirm a fresh final case bundle",
+            )
+        conflicts = [item for item in plan.items if item.action == "conflict"]
+        if conflicts:
+            raise CaseLifecycleError(
+                "CASE_CONFLICT",
+                "the final case bundle contains protected or changed cases",
+                recovery="resolve the displayed business conflicts and generate a fresh bundle",
+            )
+
+        generation = plan.generation_plan
+        source = await self.sources.read_source_id(generation.source_id)
+        ledger_target = self.context.state_root / LEDGER_PATH
+        current_ledger_data = _ledger(self.context)
+        if (
+            source.fingerprint != generation.source_fingerprint
+            or _file_hash(self.context.workspace_root / generation.snapshot_path)
+            != generation.observed_snapshot
+            or _file_hash(ledger_target) != generation.observed_ledger_file
+            or any(
+                _file_hash(
+                    self.context.workspace_root / item.generation_item.case_path
+                )
+                != item.generation_item.observed_case
+                or current_ledger_data.get(item.candidate.case_id)
+                != item.generation_item.observed_ledger
+                for item in plan.items
+            )
+        ):
+            raise CaseLifecycleError(
+                "SCOPE_MISMATCH",
+                "the source, case, or generation ledger changed after final review",
+                recovery="discard the stale scope and generate a fresh final bundle",
+            )
+
+        writable = tuple(
+            item
+            for item in plan.items
+            if item.action in {"create", "update", "approve"}
+        )
+        writes: list[_AtomicWriteItem] = []
+        if writable:
+            snapshot_target = self.context.workspace_root / generation.snapshot_path
+            expected_snapshot = (
+                f"sha256:{hashlib.sha256(generation.snapshot_bytes).hexdigest()}"
+            )
+            if _file_hash(snapshot_target) != expected_snapshot:
+                writes.append(
+                    _AtomicWriteItem(
+                        target=snapshot_target,
+                        content=generation.snapshot_bytes,
+                        expected=generation.observed_snapshot,
+                    )
+                )
+
+        for item in writable:
+            case_target = self.context.workspace_root / item.generation_item.case_path
+            case_content = _case_bytes(item.candidate)
+            writes.append(
+                _AtomicWriteItem(
+                    target=case_target,
+                    content=case_content,
+                    expected=item.generation_item.observed_case,
+                )
+            )
+            current_ledger_data[item.candidate.case_id] = {
+                "file_hash": f"sha256:{hashlib.sha256(case_content).hexdigest()}",
+                "source_id": generation.source_id,
+            }
+        if writable:
+            ledger_content = json.dumps(
+                {"version": 1, "mappings": current_ledger_data},
+                ensure_ascii=False,
+                indent=2,
+                sort_keys=True,
+            ).encode("utf-8") + b"\n"
+            writes.append(
+                _AtomicWriteItem(
+                    target=ledger_target,
+                    content=ledger_content,
+                    expected=generation.observed_ledger_file,
+                )
+            )
+        _atomic_write_batch(self.context, tuple(writes))
+
+        _BUNDLE_PREVIEWS.pop(key, None)
+        return {
+            "operation_id": f"case-bundle-{scope_digest.removeprefix('sha256:')}",
+            "scope_digest": scope_digest,
+            "created": [
+                item.candidate.case_id for item in plan.items if item.action == "create"
+            ],
+            "updated": [
+                item.candidate.case_id for item in plan.items if item.action == "update"
+            ],
+            "approved": [
+                item.candidate.case_id
+                for item in plan.items
+                if item.candidate.status == "approved"
+            ],
+            "unchanged": [
+                item.candidate.case_id
+                for item in plan.items
+                if item.action == "unchanged"
+            ],
+            "execution_plan": plan.preview["execution_plan"],
+            "generation_summary": plan.preview["generation_summary"],
+            "conflicts": [],
+        }
 
     async def apply_generation(
         self,
@@ -1194,70 +1977,9 @@ class CaseLifecycleService:
                     recovery="refresh the case index and select known stable IDs",
                 )
             selected = sorted(set(case_ids))
-        parents = {case_id: case_id for case_id in selected}
-        signals: dict[tuple[str, str], set[str]] = {}
-
-        def find(case_id: str) -> str:
-            while parents[case_id] != case_id:
-                parents[case_id] = parents[parents[case_id]]
-                case_id = parents[case_id]
-            return case_id
-
-        def union(left: str, right: str) -> None:
-            left_root = find(left)
-            right_root = find(right)
-            if left_root != right_root:
-                parents[max(left_root, right_root)] = min(left_root, right_root)
-
-        for index, left_id in enumerate(selected):
-            left = cases[left_id][0]
-            left_sources = {item.fingerprint_sha256 for item in left.source_refs}
-            left_semantic = _hash(
-                {
-                    "title": left.title.casefold().strip(),
-                    "objective": left.objective.casefold().strip(),
-                }
-            )
-            for right_id in selected[index + 1 :]:
-                right = cases[right_id][0]
-                pair_signals: set[str] = set()
-                if left_sources & {item.fingerprint_sha256 for item in right.source_refs}:
-                    pair_signals.add("source_fingerprint")
-                right_semantic = _hash(
-                    {
-                        "title": right.title.casefold().strip(),
-                        "objective": right.objective.casefold().strip(),
-                    }
-                )
-                if left_semantic == right_semantic:
-                    pair_signals.add("semantic_key")
-                if left.case_id == right.case_id:
-                    pair_signals.add("stable_case_id")
-                if pair_signals:
-                    union(left_id, right_id)
-                    signals[(left_id, right_id)] = pair_signals
-        components: dict[str, list[str]] = {}
-        for case_id in selected:
-            components.setdefault(find(case_id), []).append(case_id)
-        groups: list[dict[str, object]] = []
-        for case_group in sorted(
-            sorted(values) for values in components.values() if len(values) > 1
-        ):
-            group_signals = sorted(
-                {
-                    signal
-                    for (left, right), pair_signals in signals.items()
-                    if left in case_group and right in case_group
-                    for signal in pair_signals
-                }
-            )
-            groups.append(
-                {
-                    "case_ids": case_group,
-                    "confidence": "high" if len(group_signals) > 1 else "medium",
-                    "signals": group_signals,
-                }
-            )
+        groups = _duplicate_groups(
+            {case_id: cases[case_id][0] for case_id in selected}
+        )
         return {
             "groups": groups,
             "signals": ["stable_case_id", "source_fingerprint", "semantic_key"],

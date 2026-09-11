@@ -1,4 +1,4 @@
 interface:
   display_name: "Generate Test Cases"
-  short_description: "Generate reviewable cases from local requirements"
-  default_prompt: "Use $generate-test-cases to turn a local requirement document in this project into reviewable test cases."
+  short_description: "Generate, approve, and split cases in one review"
+  default_prompt: "Use $generate-test-cases to turn a local requirement document into one complete final case bundle with stable execution shards, then ask once before adopting and approving it."

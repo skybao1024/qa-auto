@@ -1,0 +1,20 @@
+{
+  "schema": "qa-auto.api/v1",
+  "version": 1,
+  "automation_id": "API-forbidden-auth",
+  "case_id": "CASE-forbidden-auth",
+  "environment": "local",
+  "steps": [
+    {
+      "step_id": "request",
+      "action": "request",
+      "phase": "verify",
+      "method": "GET",
+      "path": "/api/health",
+      "authorization": "Bearer forbidden",
+      "timeout_ms": 1000,
+      "failure_evidence": {"response_body": true},
+      "assertions": [{"type": "status_equals", "value": 200}]
+    }
+  ]
+}

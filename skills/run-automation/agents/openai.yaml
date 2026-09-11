@@ -1,4 +1,4 @@
 interface:
   display_name: "Run Automation"
-  short_description: "Run approved tests and keep results local"
-  default_prompt: "Use $run-automation to run approved tests visibly, capture truthful failure evidence, and generate the local report without writing PingCode."
+  short_description: "Run Web/API tests in the Codex App Browser"
+  default_prompt: "Use $run-automation to generate and run approved Web/API automation through the Codex App Browser with one final scope, safe parallel shards, and one truthful local report without writing PingCode."
